@@ -114,7 +114,7 @@ defmodule HoldfastEx.Invariants do
 
   @doc """
   3. No bid is accepted at or after `ends_at` by the event's own time, and none
-  after the auction closed. It closes once.
+  after the auction closed. It closes once, and not before `ends_at` (ADR 0018).
   """
   @spec closed_is_closed([Event.t()]) :: [violation()]
   def closed_is_closed(events) do
@@ -138,8 +138,13 @@ defmodule HoldfastEx.Invariants do
         %{data: %Event.AuctionClosed{}} = event, {ends_at, true, found} ->
           {ends_at, true, [violation(3, event, "closed twice") | found]}
 
-        %{data: %Event.AuctionClosed{}}, {ends_at, false, found} ->
-          {ends_at, true, found}
+        %{data: %Event.AuctionClosed{}} = event, {ends_at, false, found} ->
+          if DateTime.before?(event.at, ends_at) do
+            message = "closed at #{event.at}, ends #{ends_at}"
+            {ends_at, true, [violation(3, event, message) | found]}
+          else
+            {ends_at, true, found}
+          end
 
         _event, acc ->
           acc

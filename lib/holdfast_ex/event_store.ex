@@ -18,16 +18,21 @@ defmodule HoldfastEx.EventStore do
   @type key_row :: %{bid_id: String.t(), auction_id: Ecto.UUID.t(), amount: pos_integer()}
 
   @type append_error ::
-          :conflict | {:key_used, key_row()} | {:past_end, database_now :: DateTime.t()}
+          :conflict
+          | {:key_used, key_row()}
+          | {:past_end, database_now :: DateTime.t()}
+          | {:before_end, database_now :: DateTime.t()}
 
-  # One statement, so the guard and the rows can't part. now() is the database's
-  # time for this transaction, and is both what the guard compares and what the
-  # rows record, so an accepted bid's `inserted_at` is before `ends_at`.
+  # One statement, so the guards and the rows can't part. now() is the database's
+  # time for this transaction, and is both what a guard compares and what the
+  # rows record, so an accepted bid's `inserted_at` is before `ends_at` and a
+  # close's is not.
   @insert_events """
   INSERT INTO auction_events (auction_id, seq, type, v, data, inserted_at)
   SELECT $1, e.seq, e.type, e.v, e.data, now()
   FROM unnest($2::bigint[], $3::text[], $4::integer[], $5::jsonb[]) AS e (seq, type, v, data)
-  WHERE $6::timestamptz IS NULL OR now() < $6::timestamptz
+  WHERE ($6::timestamptz IS NULL OR now() < $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR now() >= $7::timestamptz)
   RETURNING inserted_at
   """
 
@@ -41,7 +46,9 @@ defmodule HoldfastEx.EventStore do
   and returns them stamped. Each `bid_placed` also claims its key in `bid_keys`.
 
   An append holding a `bid_accepted` must pass `ends_at:`, and is refused if the
-  database's time is at or past it.
+  database's time is at or past it. One holding an `auction_closed` must pass
+  `not_before:`, the same time, and is refused until the database reaches it
+  (ADRs 0007, 0018). So the two sides of `ends_at` are judged by one clock.
   """
   @spec append(Ecto.UUID.t(), pos_integer(), [Event.t()], keyword()) ::
           {:ok, [Event.t()]} | {:error, append_error()}
@@ -49,11 +56,8 @@ defmodule HoldfastEx.EventStore do
   def append(_auction_id, _next_seq, [], _opts), do: {:ok, []}
 
   def append(auction_id, next_seq, events, opts) do
-    ends_at = opts[:ends_at]
-
-    if is_nil(ends_at) and Enum.any?(events, &match?(%{data: %Event.BidAccepted{}}, &1)) do
-      raise ArgumentError, "appending a bid_accepted needs ends_at:"
-    end
+    ends_at = guard!(opts, :ends_at, events, Event.BidAccepted)
+    not_before = guard!(opts, :not_before, events, Event.AuctionClosed)
 
     id = Ecto.UUID.dump!(auction_id)
     events = Enum.with_index(events, &%{&1 | seq: next_seq + &2})
@@ -61,7 +65,7 @@ defmodule HoldfastEx.EventStore do
     result =
       Repo.transact(fn ->
         with :ok <- claim_keys(id, events),
-             {:ok, at} <- insert_events(id, events, ends_at) do
+             {:ok, at} <- insert_events(id, events, ends_at, not_before) do
           {:ok, Enum.map(events, &%{&1 | at: at})}
         end
       end)
@@ -73,6 +77,17 @@ defmodule HoldfastEx.EventStore do
       other ->
         other
     end
+  end
+
+  # The time an append is guarded by. Events that need it can't be written without.
+  defp guard!(opts, option, events, type) do
+    time = opts[option]
+
+    if is_nil(time) and Enum.any?(events, &is_struct(&1.data, type)) do
+      raise ArgumentError, "appending a #{inspect(type)} needs #{option}:"
+    end
+
+    time
   end
 
   defp claim_keys(id, events) do
@@ -92,22 +107,30 @@ defmodule HoldfastEx.EventStore do
     end)
   end
 
-  defp insert_events(id, events, ends_at) do
+  defp insert_events(id, events, ends_at, not_before) do
     {types, data} = events |> Enum.map(&Codec.encode(&1.data)) |> Enum.unzip()
-    params = [id, Enum.map(events, & &1.seq), types, Enum.map(events, & &1.v), data, ends_at]
+    seqs = Enum.map(events, & &1.seq)
+    versions = Enum.map(events, & &1.v)
+    params = [id, seqs, types, versions, data, ends_at, not_before]
 
     case Repo.query(@insert_events, params) do
       {:ok, %{rows: [[at] | _]}} ->
         {:ok, at}
 
       {:ok, %{rows: []}} ->
+        # The same transaction, so the same now() the guard saw.
         %{rows: [[now]]} = Repo.query!("SELECT now()")
-        {:error, {:past_end, now}}
+        {:error, {refusal(now, not_before), now}}
 
       {:error, error} ->
         unique!(error, "auction_events_pkey")
         {:error, :conflict}
     end
+  end
+
+  # One append never holds both an accept and a close.
+  defp refusal(now, not_before) do
+    if not_before && DateTime.before?(now, not_before), do: :before_end, else: :past_end
   end
 
   # Returns if the error is that constraint's unique violation, and raises if not.

@@ -217,7 +217,7 @@ Holdfast's versions go up by exactly one, while ours are event sequence numbers 
 The invariants, written as functions over an auction's event list and checked by the property tests, the integration tests and the storm's checker:
 1. **Covered:** every `bid_accepted` is preceded, in the same log, by a `hold_authorized` for that bid with `amount_capturable` at least the bid amount.
 2. **Ordered:** accepted bids in `seq` order start at or above `starting_price` and rise by at least `min_increment`, and exactly one is the current high.
-3. **Closed is closed:** no `bid_accepted` has database time (`inserted_at`) at or after `ends_at` as it stood at that point in the log. The append of a `bid_accepted` is guarded by database time, not the node's clock (ADR 0007).
+3. **Closed is closed:** no `bid_accepted` has database time (`inserted_at`) at or after `ends_at` as it stood at that point in the log. Nor does the auction close before `ends_at`. The appends of a `bid_accepted` and of `auction_closed` are guarded by database time, not the node's clock (ADRs 0007, 0018).
 4. **No orphaned holds:** once everything is idle, the only live holds at the payment provider are the current high's (open) and the winner's (closed, until settled).
 5. **Idempotent:** a retry with the same user and key never creates a second hold or bid.
 
