@@ -178,6 +178,21 @@ defmodule HoldfastEx.Auctions do
     end
   end
 
+  @doc """
+  Records what happened to one of an auction's holds, through its server, starting
+  it if need be. `{:error, :unavailable}` means it may not be recorded.
+  """
+  @spec record_effect(Ecto.UUID.t(), HoldfastEx.Auction.command()) :: :ok | {:error, term()}
+  def record_effect(auction_id, command) do
+    with :ok <- ensure_started(auction_id) do
+      GenServer.call(server_name(auction_id), {:record, command})
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:error, :unavailable}
+  catch
+    :exit, _reason -> {:error, :unavailable}
+  end
+
   @doc "A bid as the log has it, or nil."
   @spec get_bid(Ecto.UUID.t(), String.t()) :: bid() | nil
   def get_bid(auction_id, bid_id) do

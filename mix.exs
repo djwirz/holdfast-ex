@@ -30,7 +30,8 @@ defmodule HoldfastEx.MixProject do
 
   # ecto_sql, postgrex: the event log, invariant 6 (ADR 0010). telemetry: the
   # steps spec §10 kills the server at, and §8's traces later. plug, bandit: the
-  # §6 contract (ADR 0010). phoenix_pubsub: the live path (ADRs 0009, 0013). credo, dialyxir,
+  # §6 contract (ADR 0010). phoenix_pubsub: the live path (ADRs 0009, 0013). req: our
+  # Stripe client and the shared fake's adapter (ADR 0010). credo, dialyxir,
   # stream_data: spec §10 and acceptance criterion 4.
   defp deps do
     [
@@ -40,6 +41,7 @@ defmodule HoldfastEx.MixProject do
       {:plug, "~> 1.20"},
       {:bandit, "~> 1.15"},
       {:phoenix_pubsub, "~> 2.4"},
+      {:req, "~> 0.7.5"},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}

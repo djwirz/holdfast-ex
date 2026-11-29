@@ -1,4 +1,4 @@
-# Local Postgres. Slice 4 adds Holdfast's shared Stripe fake.
+# Local Postgres. Holdfast's shared Stripe fake runs with scripts/fake.sh.
 name: holdfast-ex
 services:
   postgres:

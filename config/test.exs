@@ -7,6 +7,18 @@ config :holdfast_ex, HoldfastEx.Repo,
 config :holdfast_ex,
   sweep_interval_ms: nil,
   http_port: nil,
+  # Tests run passes themselves.
+  hold_keeper: [interval_ms: nil, nudge_ms: nil],
+  # Fast enough that stubbed calls never wait, even after a stubbed 429.
+  stripe_gate: [
+    rate: 1_000,
+    burst: 100,
+    max_in_flight: 50,
+    reserve_tokens: 2,
+    reserve_in_flight: 2,
+    recovery_ms: 100
+  ],
+  stripe_secret_key: "sk_test_stubbed",
   web_dist: nil
 
 config :logger, level: :warning

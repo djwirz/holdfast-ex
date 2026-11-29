@@ -1,6 +1,6 @@
 # holdfast-ex: spec
 
-Status: Accepted in PR #1, revised 2026-11-27 · Date: 2026-11-23 · Owner: Dan
+Status: Accepted in PR #1, revised 2026-11-29 · Date: 2026-11-23 · Owner: Dan
 
 ## 1. Problem
 
@@ -95,17 +95,17 @@ It shows Elixir and OTP used for what they're for: processes as the unit of cons
 - **Core** (ADR 0004). Pure functions: `decide(state, command, now) :: {:ok, [event]} | {:error, reason}` and `apply(state, event) :: state`. They hold every rule. The invariants are functions over an event list. The server is a thin shell that feeds commands in and appends what comes out.
 - **Event store** (ADRs 0003, 0005). `append(auction_id, expected_seq, events)` inserts rows with consecutive sequence numbers under `PRIMARY KEY (auction_id, seq)`, in one transaction. A conflict on that key means another writer got there first: the server crashes and its supervisor restarts it from the log. A conflict on `bid_keys` in the same transaction is different: the key is already used, so the caller gets the original bid or a `422`, and the server carries on. The one exception: if the key's bid is in this auction and the server doesn't know it, the server is behind its log and treats it as a lost seq.
 - **Log first.** The in-memory state changes only after the append commits. A reply, publish or ETS write never runs ahead of the log.
-- **StripeGate** (ADR 0008). A process per node holding a token bucket and an in-flight cap, sized to that node's share of the account limit. Both are configuration: the default stays under the sandbox limit, and a run against a fake records what it used. Requests are queued by class (authorize, cancel, capture), and part of the budget is kept for cancels and captures. A bid that waits too long for a token gets an honest `202` from the HTTP layer. Pre-checks reject doomed bids before they spend a call.
-- **HoldKeeper** (ADR 0006). The holds that should be live follow from the state: the current high's on an open auction, the winner's until capture, and those of pending bids. Every other authorized, uncanceled hold must be canceled. HoldKeeper computes that difference at startup, on events and on an interval, and sends the cancels through the gate. It also captures winners after close. Stripe's idempotent cancels make repeating it safe.
+- **StripeGate** (ADR 0008). A process per node holding a token bucket and an in-flight cap, sized to that node's share of the account limit. Both are configuration: the default stays under the sandbox limit, and a run against a fake records what it used. Every request a network adapter makes takes a turn, pages and lookups included. Cancel, capture and list calls are served before authorizations and card setup, and part of the tokens and slots is theirs alone. A `429` halves the rate, which climbs back. A bid that waits too long for a turn gets an honest `202` from the HTTP layer. Pre-checks reject doomed bids before they spend a call.
+- **HoldKeeper** (ADRs 0006, 0017). The holds that should be live follow from the state: the current high's on an open auction, the winner's until capture, and those of pending bids. Every other live hold of an auction in our log must be canceled; a hold of an auction that isn't is left alone. A pass, at startup, soon after a change and on an interval, lists the live holds first and reads the log second. It also captures winners, driven from the log. The auction's server records `hold_released` and `capture_*`. Stripe's idempotent cancels make repeating it safe.
 - **Payments behaviour.** One interface with three adapters:
   - `Stripe`: our own thin client over Req (ADR 0010).
   - `HttpFake`: speaks Holdfast's shared fake's own small protocol (`POST /authorize`, `/cancel`, `/capture`, `GET /intents/:id`, `/audit`), which is not Stripe's API. `FAKE_PAYMENTS_URL` says where it is.
   - `Memory`: in-process, for unit and property tests.
 
-  Each adapter maps its answers to one error taxonomy: declined, needs authentication, transient (retry the same key), key in flight (`409`), replayed `500` (look up the hold by metadata), and a bug (raise).
+  Each adapter maps its answers to one error taxonomy: declined, needs authentication, transient (retry the same key, which includes a lost connection, a `429` and a key in flight, `409`), and a bug (raise). A replayed `500` never leaves the adapter: it looks the hold up by metadata and answers with the hold, or `processing_error`.
 - **Reads** (ADR 0009). The AuctionServer writes its public snapshot (auction, current high, recent bids, `version`, `minimumNextBid`) to an ETS table on every change. Snapshot GETs read ETS and never touch the server. On other nodes a snapshot comes over PubSub into that node's ETS. A node that has no copy reads it from the owner once, starting the owner if none is running (ADR 0014).
 - **Live updates** (ADRs 0009, 0013). The server publishes each public event on `Phoenix.PubSub` (`auction:<id>`), with the previous public event's seq. Each node's SSE connections receive it. A new connection subscribes, sends a `snapshot` event, reads any public events after the snapshot's version from `auction_events`, then follows PubSub, deduplicating by id. A resume with `Last-Event-ID` sends no snapshot and starts from that id. A previous public seq beyond what the connection has means a message was missed, and it reads the log.
-- **Webhook.** Verifies Stripe's signature on the raw body, records the event id for dedupe, and nudges HoldKeeper and the auction. It speeds things up, and is never the only source of truth.
+- **Webhook.** Verifies Stripe's signature on the raw body, records the event id for dedupe, nudges HoldKeeper, and starts the auction's server if it isn't running. It speeds things up, and is never the only source of truth.
 
 ### Data model (PostgreSQL)
 | Table | Key fields |
@@ -136,8 +136,11 @@ Transient Stripe outcomes are not events: a bid with `bid_placed` and no outcome
 
 ## 5. Payments: Stripe test mode
 - **The hold.** One PaymentIntent per bid, with `capture_method: manual`, `off_session: true`, the saved payment method, and the bid id as the `Idempotency-Key`. Success means `requires_capture` with `amount_capturable` at least the bid amount. That's recorded as `hold_authorized` before the decision.
+- **Old bids.** Stripe may forget an idempotency key after a day, so a bid older than that is only looked up by its metadata, never created again.
+- **Metadata** names are our own (`holdfast_ex_bid_id`, `holdfast_ex_auction_id`), so another app on the account doesn't take our intents for its own. The API version is pinned.
+- **Refusals** that a retry would repeat are the bid's reason: a decline code, `authentication_required`, `no_payment_method`, `amount_too_small` (Stripe's minimum charge).
 - **Release:** `cancel` through HoldKeeper. **Capture:** the winner's PaymentIntent at close, for the bid amount. Each cancel and capture attempt carries its own idempotency key. Landing on an intent already in the target state counts as success.
-- **Card setup.** v1 serves Holdfast's page with the fake, which needs no card (`GET /api/config` says so). Real-Stripe card setup (SetupIntent, Elements) is in the contract and comes with slice 4's real test-mode suite. It's verified server-side from Stripe and never on the client's word.
+- **Card setup.** With the fake or in-memory adapter no card is needed (`GET /api/config` says so). With real Stripe the page saves a card through a SetupIntent and Stripe's own form, and the server reads the result back from Stripe, never taking the client's word.
 - **Rate limit.** All Stripe calls go through the gate (ADR 0008). A `429` from Stripe is a transient error, and the gate backs off.
 - **Keys.** The client refuses any key that isn't `sk_test_`.
 
@@ -170,7 +173,12 @@ The HTTP and SSE contract is Holdfast's, kept stable so Holdfast's page and k6 s
 - `422` key reused with a different auction or amount, even if the first bid was rejected; `429` rate limited;
 - `503` the server can't find out what happened to the bid. A retry with the same key is safe.
 
-The body is `{ amount }` alone, from 1 to 99,999,999 cents. A key is UTF-8 without NUL. Any route answers `503` if the database is unreachable. The card routes and the webhook arrive with Stripe (slice 4) and are `404` until then.
+The body is `{ amount }` alone, from 1 to 99,999,999 cents. A key is UTF-8 without NUL. Any route answers `503` if the database is unreachable.
+
+**Cards and the webhook**
+- The card routes are `404` unless the adapter is real Stripe. Signed out is `401`. They are rate limited per user like bids (`429`), and answer `503` if Stripe can't be reached.
+- `POST /api/me/card` is `400` without a `setupIntentId`, and `422` unless Stripe says that SetupIntent succeeded for the caller's Customer.
+- The webhook is `404` unless a signing secret is configured, `400` unless the signature is good and at most five minutes old, and otherwise `200`, a redelivery included.
 
 A retry with the same key and amount returns the same bid as it stands now. A bid after the close is `201`, `rejected`, `ended`. Errors are `{ error, message }`.
 
@@ -290,7 +298,7 @@ And the design rule they rest on, tested directly:
 - **CI on every PR:** `mix format --check-formatted`, compile with warnings as errors, Credo, Dialyzer, unit, property, integration and contract tests, the short storm with the checker, gitleaks.
 
 ### Local development
-`docker compose up` brings up Postgres and Holdfast's shared Stripe fake. `mix run --no-halt` runs one node. A script starts two named nodes that cluster locally. Holdfast's page is built from a pinned Holdfast commit and served by the node (decisions log, Q-R2).
+`docker compose up` brings up Postgres. `scripts/fake.sh` runs Holdfast's shared Stripe fake from the pinned commit with Node, and `FAKE_PAYMENTS_URL` points a node at it. `mix run --no-halt` runs one node. A script starts two named nodes that cluster locally. Holdfast's page is built from a pinned Holdfast commit and served by the node (decisions log, Q-R2).
 
 ## 11. Acceptance criteria (v1 "done", depth 3)
 1. **Live demo:** deployed on one node. Two people in two browsers on Holdfast's page bid against each other and see updates live. In real test mode, holds appear and are released in the Stripe dashboard, and the winner is captured. A GIF is in the README.

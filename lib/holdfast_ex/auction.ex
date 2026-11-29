@@ -37,6 +37,8 @@ defmodule HoldfastEx.Auction do
           | {:authorization,
              %{bid_id: String.t(), alias: String.t(), result: authorization_result()}}
           | :close
+          | {:record_release, payment_intent_id :: String.t()}
+          | {:record_capture, :ok | {:error, reason :: String.t()}}
 
   @type error ::
           :already_created
@@ -48,6 +50,7 @@ defmodule HoldfastEx.Auction do
           | :bid_id_taken
           | :unknown_bid
           | :not_due
+          | :no_winner
 
   @spec new() :: State.t()
   def new, do: %State{}
@@ -79,6 +82,8 @@ defmodule HoldfastEx.Auction do
   def decide(state, {:place_bid, params}, now), do: place_bid(state, params, now)
   def decide(state, {:authorization, params}, now), do: authorization(state, params, now)
   def decide(state, :close, now), do: close(state, now)
+  def decide(state, {:record_release, intent}, _now), do: record_release(state, intent)
+  def decide(state, {:record_capture, result}, _now), do: record_capture(state, result)
 
   defp create(%{
          title: title,
@@ -202,6 +207,35 @@ defmodule HoldfastEx.Auction do
     end
   end
 
+  # What happened to a hold at the provider (HoldKeeper asks, the server appends).
+  defp record_release(state, intent) do
+    if MapSet.member?(state.released, intent),
+      do: ok([]),
+      else: ok([%Event.HoldReleased{payment_intent_id: intent}])
+  end
+
+  defp record_capture(%State{closed: %{winner_bid_id: winner}} = state, result)
+       when is_binary(winner) do
+    intent = state.bids[winner].payment_intent_id
+
+    case {state.capture, result} do
+      {:succeeded, _} ->
+        ok([])
+
+      {_, :ok} ->
+        ok([%Event.CaptureSucceeded{payment_intent_id: intent}])
+
+      # Recorded when the reason changes, not once per retry.
+      {{:failed, reason}, {:error, reason}} ->
+        ok([])
+
+      {_, {:error, reason}} ->
+        ok([%Event.CaptureFailed{payment_intent_id: intent, reason: reason}])
+    end
+  end
+
+  defp record_capture(_state, _result), do: {:error, :no_winner}
+
   # The pre-check: why a new bid can't count, before anyone spends a Stripe call.
   defp refusal(state, amount, now) do
     cond do
@@ -233,12 +267,12 @@ defmodule HoldfastEx.Auction do
       when seq == version + 1 do
     state = %{state | version: seq}
     state = if Event.public?(event), do: %{state | last_public_seq: seq}, else: state
-    fold(state, data)
+    fold(state, data, event.at)
   end
 
-  defp fold(state, %Event.AuctionCreated{} = created), do: %{state | auction: created}
+  defp fold(state, %Event.AuctionCreated{} = created, _at), do: %{state | auction: created}
 
-  defp fold(state, %Event.BidPlaced{} = placed) do
+  defp fold(state, %Event.BidPlaced{} = placed, at) do
     bid = %{
       user_id: placed.user_id,
       amount: placed.amount,
@@ -246,7 +280,8 @@ defmodule HoldfastEx.Auction do
       status: :pending,
       reason: nil,
       payment_intent_id: nil,
-      amount_capturable: nil
+      amount_capturable: nil,
+      placed_at: at
     }
 
     %{
@@ -256,7 +291,7 @@ defmodule HoldfastEx.Auction do
     }
   end
 
-  defp fold(state, %Event.HoldAuthorized{} = held) do
+  defp fold(state, %Event.HoldAuthorized{} = held, _at) do
     update_bid(state, held.bid_id, %{
       status: :authorized,
       payment_intent_id: held.payment_intent_id,
@@ -264,27 +299,27 @@ defmodule HoldfastEx.Auction do
     })
   end
 
-  defp fold(state, %Event.BidRejected{bid_id: id, reason: reason}),
+  defp fold(state, %Event.BidRejected{bid_id: id, reason: reason}, _at),
     do: update_bid(state, id, %{status: :rejected, reason: reason})
 
-  defp fold(state, %Event.BidLost{bid_id: id, reason: reason}),
+  defp fold(state, %Event.BidLost{bid_id: id, reason: reason}, _at),
     do: update_bid(state, id, %{status: :lost, reason: reason})
 
-  defp fold(state, %Event.BidAccepted{} = accepted) do
+  defp fold(state, %Event.BidAccepted{} = accepted, _at) do
     state = update_bid(state, accepted.bid_id, %{status: :accepted})
     high = %{bid_id: accepted.bid_id, amount: accepted.amount, alias: accepted.alias}
     %{state | current_high: high}
   end
 
-  defp fold(state, %Event.HoldReleased{payment_intent_id: intent}),
+  defp fold(state, %Event.HoldReleased{payment_intent_id: intent}, _at),
     do: %{state | released: MapSet.put(state.released, intent)}
 
-  defp fold(state, %Event.AuctionClosed{winner_bid_id: winner}),
+  defp fold(state, %Event.AuctionClosed{winner_bid_id: winner}, _at),
     do: %{state | closed: %{winner_bid_id: winner}}
 
-  defp fold(state, %Event.CaptureSucceeded{}), do: %{state | capture: :succeeded}
+  defp fold(state, %Event.CaptureSucceeded{}, _at), do: %{state | capture: :succeeded}
 
-  defp fold(state, %Event.CaptureFailed{reason: reason}),
+  defp fold(state, %Event.CaptureFailed{reason: reason}, _at),
     do: %{state | capture: {:failed, reason}}
 
   defp update_bid(state, bid_id, changes),

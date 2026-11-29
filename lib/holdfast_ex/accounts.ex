@@ -62,6 +62,73 @@ defmodule HoldfastEx.Accounts do
     end
   end
 
+  # -- Stripe ids ------------------------------------------------------------
+
+  @doc "Remembers a webhook event's id, and says whether it is the first time."
+  @spec record_stripe_event(String.t(), String.t()) :: :new | :seen
+  def record_stripe_event(id, type) do
+    case Repo.query!(
+           "INSERT INTO stripe_events (id, type) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+           [id, type]
+         ) do
+      %{num_rows: 1} -> :new
+      %{num_rows: 0} -> :seen
+    end
+  end
+
+  @doc "The Customer and card a bid is authorized with, or nil without one."
+  @spec saved_card(String.t()) ::
+          %{customer_id: String.t(), payment_method_id: String.t()} | nil
+  def saved_card(user_id) do
+    case stripe_ids(user_id) do
+      [customer, card] when is_binary(customer) and is_binary(card) ->
+        %{customer_id: customer, payment_method_id: card}
+
+      _ ->
+        nil
+    end
+  end
+
+  @spec customer_id(String.t()) :: String.t() | nil
+  def customer_id(user_id) do
+    case stripe_ids(user_id) do
+      [customer, _card] -> customer
+      nil -> nil
+    end
+  end
+
+  @spec put_customer_id(String.t(), String.t()) :: :ok
+  def put_customer_id(user_id, customer),
+    do: update_user("stripe_customer_id", user_id, customer)
+
+  @spec put_payment_method_id(String.t(), String.t()) :: :ok
+  def put_payment_method_id(user_id, payment_method),
+    do: update_user("default_payment_method_id", user_id, payment_method)
+
+  defp stripe_ids(user_id) do
+    with {:ok, id} <- Ecto.UUID.dump(user_id),
+         %{rows: [row]} <-
+           Repo.query!(
+             "SELECT stripe_customer_id, default_payment_method_id FROM users WHERE id = $1",
+             [id]
+           ) do
+      row
+    else
+      _ -> nil
+    end
+  end
+
+  # `column` is one of ours, never input.
+  defp update_user(column, user_id, value) do
+    %{num_rows: 1} =
+      Repo.query!("UPDATE users SET #{column} = $2 WHERE id = $1", [
+        Ecto.UUID.dump!(user_id),
+        value
+      ])
+
+    :ok
+  end
+
   defp decode(cookie) when is_binary(cookie), do: Base.url_decode64(cookie, padding: false)
   defp decode(nil), do: :error
 
