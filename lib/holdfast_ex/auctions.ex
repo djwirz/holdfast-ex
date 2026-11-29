@@ -28,21 +28,26 @@ defmodule HoldfastEx.Auctions do
 
   @type bid_error :: :not_found | :invalid_bid | :key_reused | :bid_id_taken | :unavailable
 
+  # A server's name is the same across connected nodes (ADR 0019); its small
+  # supervisor's is this node's own (ADR 0016).
   @doc false
-  def server_name(auction_id), do: via({:server, auction_id})
+  def global_name(auction_id), do: {:auction, auction_id}
 
   @doc false
-  def supervisor_name(auction_id), do: via({:supervisor, auction_id})
+  def server_name(auction_id), do: {:global, global_name(auction_id)}
 
-  defp via(key), do: {:via, Registry, {HoldfastEx.Registry, key}}
+  @doc false
+  def supervisor_name(auction_id),
+    do: {:via, Registry, {HoldfastEx.Registry, {:supervisor, auction_id}}}
 
-  @doc "The running server of an auction, if there is one."
+  @doc "The running server of an auction, on whichever node, if there is one."
   @spec whereis(Ecto.UUID.t()) :: pid() | nil
   def whereis(auction_id) do
-    case Registry.lookup(HoldfastEx.Registry, {:server, auction_id}) do
-      # The registry can still hold a server that has just died.
-      [{pid, _}] -> if Process.alive?(pid), do: pid
-      [] -> nil
+    case :global.whereis_name(global_name(auction_id)) do
+      :undefined -> nil
+      # The name can outlive a server here that has just died.
+      pid when node(pid) == node() -> if Process.alive?(pid), do: pid
+      pid -> pid
     end
   end
 
@@ -76,7 +81,10 @@ defmodule HoldfastEx.Auctions do
   def view(auction_id) do
     with nil <- Snapshots.get(auction_id),
          :ok <- ensure_started(auction_id) do
-      {:ok, GenServer.call(server_name(auction_id), :view)}
+      # This node's copy from now on, kept fresh by the server's publishing.
+      view = GenServer.call(server_name(auction_id), :view)
+      :ok = Snapshots.put(view)
+      {:ok, view}
     else
       %PublicView{} = view -> {:ok, view}
       error -> error

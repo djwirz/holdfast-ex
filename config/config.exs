@@ -14,11 +14,15 @@ config :holdfast_ex, HoldfastEx.Repo,
 config :holdfast_ex,
   # How long a bid's caller is held before it gets `pending` (spec §4).
   bid_deadline_ms: 2_000,
+  # How many nodes share the provider's limit (NODE_COUNT, or CLUSTER_NODES).
+  node_count: 1,
+  # How often an auction's server republishes its public view to every node.
+  snapshot_republish_ms: 2_000,
   # Overridden by FAKE_PAYMENTS_URL or STRIPE_SECRET_KEY (runtime.exs).
   payments: HoldfastEx.Payments.Memory,
-  # This node's share of the provider's limit (ADR 0008). Stripe's sandbox allows
-  # about 25 requests a second; the margin is 5 and there is one node. At most
-  # burst + rate go in any second. Part is kept for cancels, captures and lists.
+  # The account's numbers, which `node_count` nodes share (ADR 0008). Stripe's
+  # sandbox allows about 25 requests a second and the margin is 5. At most burst +
+  # rate go in any second. Part is kept for cancels, captures and lists.
   stripe_gate: [
     rate: 20,
     burst: 5,

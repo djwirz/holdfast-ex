@@ -7,6 +7,8 @@ config :holdfast_ex, HoldfastEx.Repo,
 config :holdfast_ex,
   sweep_interval_ms: nil,
   http_port: nil,
+  # So a lost copy heals within a test's patience.
+  snapshot_republish_ms: 50,
   # Tests run passes themselves.
   hold_keeper: [interval_ms: nil, nudge_ms: nil],
   # Fast enough that stubbed calls never wait, even after a stubbed 429.

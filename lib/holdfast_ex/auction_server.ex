@@ -8,12 +8,17 @@ defmodule HoldfastEx.AuctionServer do
   the log (invariant 6). Losing a seq to another writer stops the process, and
   its supervisor starts a fresh one from the log.
 
+  The name is global (ADR 0019): at most one server among connected nodes, most
+  of the time. A server that finds the name taken, or loses it when a split heals,
+  stops normally. The sequence constraint, not the name, is what keeps two writers
+  from both deciding (ADR 0005).
+
   Each step emits `[:holdfast_ex, :auction, step]` telemetry, with `auction_id`
   and sometimes `bid_id`.
 
   ## Options
     * `:auction_id` (required)
-    * `:name` - registered under the auction id by default; `nil` for none
+    * `:name` - `nil` for no global name, as a writer nobody can find
     * `:now` - the node's clock, `(-> DateTime.t())`
     * `:alias` - a bidder's public name, `(auction_id, user_id -> String.t())`
     * `:payments` - a `HoldfastEx.Payments` module, by default the configured one
@@ -36,15 +41,7 @@ defmodule HoldfastEx.AuctionServer do
   # Long waits are taken in pieces, so a clock that jumps is noticed.
   @max_close_wait_ms 60_000
 
-  def start_link(opts) do
-    name =
-      case Keyword.fetch(opts, :name) do
-        {:ok, name} -> name
-        :error -> Auctions.server_name(Keyword.fetch!(opts, :auction_id))
-      end
-
-    GenServer.start_link(__MODULE__, opts, if(name, do: [name: name], else: []))
-  end
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
 
   @impl true
   def init(opts) do
@@ -64,12 +61,37 @@ defmodule HoldfastEx.AuctionServer do
       tasks: %{}
     }
 
+    state = Map.put(state, :republish, nil)
+
     # Replay after init returns, so whoever started us isn't held up by it. It
     # still runs before any message in the mailbox.
-    {:ok, state, {:continue, :replay}}
+    if Keyword.get(opts, :name, :global) == nil or claim(state.id),
+      do: {:ok, state, {:continue, :replay}},
+      else: {:ok, state, {:continue, :yield}}
   end
 
+  # Takes the auction's name on every connected node, before anyone can call it.
+  # The resolver tells the loser of a healed split instead of killing it.
+  defp claim(auction_id) do
+    name = Auctions.global_name(auction_id)
+    resolve = &:global.random_notify_name/3
+
+    case :global.register_name(name, self(), resolve) do
+      :yes -> true
+      :no -> take_over(name, resolve, :global.whereis_name(name))
+    end
+  end
+
+  # After a crash the name may still point at our dead predecessor for a moment.
+  defp take_over(name, resolve, holder) do
+    free? = holder == :undefined or (node(holder) == node() and not Process.alive?(holder))
+    free? and :global.re_register_name(name, self(), resolve) == :yes
+  end
+
+  # Someone else has the name: its server is the one to talk to.
   @impl true
+  def handle_continue(:yield, state), do: {:stop, :normal, state}
+
   def handle_continue(:replay, state) do
     events = EventStore.load(state.id)
     core = Auction.replay(events)
@@ -78,8 +100,8 @@ defmodule HoldfastEx.AuctionServer do
       {:stop, :normal, state}
     else
       {view, _already_published} = PublicView.fold(state.view, events)
-      :ok = Snapshots.put(view)
-      state = %{state | core: core, view: view}
+      state = republish_soon(%{state | core: core, view: view})
+      :ok = Snapshots.publish(view)
       schedule_close(state)
       step(state, :replayed)
       resume(state)
@@ -236,8 +258,23 @@ defmodule HoldfastEx.AuctionServer do
     end
   end
 
+  # A split healed and the other writer kept the name.
+  def handle_info({:global_name_conflict, _name}, state), do: {:stop, :normal, state}
+
+  # For a node that lost a message: nothing else would tell it (ADR 0019). A
+  # finished auction publishes once more and then stays quiet, so it can idle out.
+  def handle_info(:republish, state) do
+    :ok = Snapshots.publish(state.view)
+    state = %{state | republish: nil}
+    state = if finished?(state.core), do: state, else: republish_soon(state)
+    noreply({:ok, state})
+  end
+
   # Only a finished auction sets this timeout (see `idle/1`).
-  def handle_info(:timeout, state), do: {:stop, :normal, state}
+  def handle_info(:timeout, state) do
+    :ok = Snapshots.publish(state.view)
+    {:stop, :normal, state}
+  end
 
   # -- authorization ---------------------------------------------------------
 
@@ -321,15 +358,23 @@ defmodule HoldfastEx.AuctionServer do
   # back from the log (ADR 0013).
   defp show(state, stamped) do
     {view, published} = PublicView.fold(state.view, stamped)
-    :ok = Snapshots.put(view)
+    :ok = Snapshots.publish(view)
 
     Enum.each(published, fn {previous, event} ->
       message = {:holdfast_event, previous, event}
       :ok = Phoenix.PubSub.broadcast(HoldfastEx.PubSub, SSE.topic(state.id), message)
     end)
 
-    %{state | view: view}
+    republish_soon(%{state | view: view})
   end
+
+  # One timer at a time.
+  defp republish_soon(%{republish: nil} = state) do
+    wait = Application.fetch_env!(:holdfast_ex, :snapshot_republish_ms)
+    %{state | republish: Process.send_after(self(), :republish, wait)}
+  end
+
+  defp republish_soon(state), do: state
 
   # Only an accept (not at or after `ends_at`) and the close (not before it) are
   # refused by time: everything else must be appendable at any time.
@@ -389,13 +434,13 @@ defmodule HoldfastEx.AuctionServer do
 
   # The timeout is cancelled by any message, so it means "nothing happened for
   # this long". Only a finished auction with nothing pending may stop.
-  defp idle(%{core: core} = state) do
-    finished? =
-      match?(%{winner_bid_id: nil}, core.closed) or core.capture == :succeeded
+  defp idle(state),
+    do: if(finished?(state.core), do: state.idle_timeout_ms, else: :infinity)
 
-    pending? = Enum.any?(core.bids, fn {_id, bid} -> bid.status in [:pending, :authorized] end)
-
-    if finished? and not pending?, do: state.idle_timeout_ms, else: :infinity
+  # Nothing left to decide: closed with nobody to charge, or the winner captured.
+  defp finished?(core) do
+    done? = match?(%{winner_bid_id: nil}, core.closed) or core.capture == :succeeded
+    done? and not Enum.any?(core.bids, fn {_id, bid} -> bid.status in [:pending, :authorized] end)
   end
 
   defp step(state, name, bid_id \\ nil) do
