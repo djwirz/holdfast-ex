@@ -111,9 +111,10 @@ One pull request per slice, after the spec (PR #1). Each slice starts in plan mo
   - Metrics and alerts, each fired once on purpose.
   - The runbook.
   - A release image.
+  - GitHub sign-in for bidding, with dev sign-in refused in production (ADR 0020).
   - Open demo auctions, from the seed command.
   - **The budget limit first**, then one deployed node and a post-deploy smoke test.
-- **Inputs:** the hosting ADR, with current prices checked (ADR 0012), and deployed access settled (decisions log, Q-D1).
+- **Inputs:** Railway with a $10 hard limit (ADR 0021), GitHub sign-in (ADR 0020), and an OAuth app Dan registers. Check early that Railway serves long-lived event streams, and measure the release's memory.
 - **Done when:** deployed from `main`, the smoke test passes, a trace picture exists, and every alert has fired once.
 
 ## 7. Demo polish

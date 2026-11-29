@@ -61,15 +61,15 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q43 | What decides a run where a node is killed or the nodes are split | The checker. k6's figures are reported | Requests cut off by the harm are expected, so k6's "no unexpected response" can't hold | planner | |
 | Q44 | The round-robin proxy | A short TCP proxy in `scripts/`, per connection | No new image, and event streams pass through untouched | planner | |
 | Q-V1 (slice 5) | Anything new first used in slice 5 | No new dependency. `:global`, `:peer` and distribution options are OTP 29.1.3's own. libcluster not used. The rest of Q-V1 stays open | | planner | 0019 |
+| Q-D1 | How people sign in on the deployed demo | Anyone watches; bidding needs GitHub sign-in. The earlier leaning, a passcode, doesn't work with the page, which has no field for one | Easy for a visitor, and abuse costs a real account | Dan, 2026-11-29 | 0020 |
+| Q-D3 | Hosting and its budget limit | Railway Hobby, a $10 hard limit and an email alert before the first deploy | The one managed option read that has a hard limit within budget | Dan, 2026-11-29 | 0021 |
+| Q-S1 | A winner's capture that can never succeed is retried for ever. What ends it? | The slice 6 alert, then a runbook step. No automatic give-up | A person decides what happens to a winner who can't be charged | Dan, 2026-11-29 | 0017 |
+| Q-G1 | An auction's holds are placed by its owner's node, which has only that node's share of the account's rate. Should shares follow demand? | Left as it is until a deploy needs it. Any change is made for this system's own reasons and before a comparison run sheet pins a commit | One node is deployed, so it has the whole rate | Dan, 2026-11-29 | 0008 |
 
 ## Still open
 | # | Question | Leaning | Who answers | By |
 |---|---|---|---|---|
-| Q-D1 | Deployed access. Holdfast refuses dev sign-in in production, but its page needs a way to sign in. Open dev sign-in with rate limits and a passcode fallback, or GitHub OAuth like Holdfast? | Dev sign-in behind a passcode, with rate limits. It's test mode, and it keeps the contract's route | Dan | slice 6 |
 | Q-D2 | Does Railway's private network resolve several replicas cleanly for clustering? | Unverified. Time-box a spike before a two-node deploy | planner, spike | stretch |
-| Q-D3 | Hosting and its budget limit, with current prices | Railway Hobby with a hard usage limit, the starting candidate | planner, then Dan | slice 6 (ADR) |
 | Q-R1 | Stretch order: soft close, LiveView page, two-node deploy | Soft close first (smallest), then LiveView | Dan | after slice 7 |
 | Q-V1 | Current Elixir, OTP, Bandit, Plug, Ecto, Postgrex, `phoenix_pubsub`, StreamData, Req, OpenTelemetry and libcluster versions and APIs | Check at the slice that first uses each one. Never from the handoff or this repo's docs | planner | each slice |
-| Q-S1 | A winner's capture that can never succeed (an expired hold, a revoked card, another provider's intent) is retried for ever. What ends it, and what does the auction show? | The slice 6 alert, then a runbook step. No automatic give-up | Dan | slice 6 |
 | Q-S2 | Webhook delivery from Stripe itself. Signatures are tested with our own fixtures only; the Stripe CLI isn't installed | Check against the deployed endpoint | planner | slice 6 |
-| Q-G1 | An auction's holds are placed by its owner's node, which has only that node's share of the account's rate, while the other node's share sits idle. At the sandbox share a single hot auction places about four holds a second on two nodes. Should shares follow demand? | Leave it until there is a deploy that needs it. Any change is made for this system's own reasons and before a comparison run sheet pins a commit | Dan | slice 6 |
