@@ -8,12 +8,16 @@ defmodule HoldfastEx.StripeGate do
   of the budget is theirs alone. The caller is monitored: one that dies gives its
   turn back too.
 
+  Each turn emits `[:holdfast_ex, :gate, :granted]` with how long it was queued.
+  In a bid's trace, the wait and the call are spans of their own.
+
   Options are the bucket's, with `:name`.
   """
 
   use GenServer
 
   alias HoldfastEx.StripeGate.Bucket
+  alias HoldfastEx.Trace
 
   @type class :: :authorize | :card | :cancel | :capture | :list
 
@@ -51,14 +55,22 @@ defmodule HoldfastEx.StripeGate do
   @doc "Runs `fun` in the calling process when it is this call's turn."
   @spec run(GenServer.server(), class(), (-> result)) :: result when result: var
   def run(gate \\ __MODULE__, class, fun) do
-    ref = GenServer.call(gate, {:acquire, kind(class)}, :infinity)
+    ref =
+      Trace.child("gate.wait", %{"gate.class": class}, fn ->
+        # `kind/1` runs here, so an unknown class fails its caller, not the gate.
+        GenServer.call(gate, {:acquire, kind(class), class}, :infinity)
+      end)
 
     try do
-      fun.()
+      Trace.child("provider.request", %{"gate.class": class}, fun)
     after
       GenServer.cast(gate, {:release, ref})
     end
   end
+
+  @doc "For each safety class, how long its longest queued call has waited, in ms."
+  @spec waiting(GenServer.server(), timeout()) :: [{class(), non_neg_integer()}]
+  def waiting(gate \\ __MODULE__, timeout \\ 5_000), do: GenServer.call(gate, :waiting, timeout)
 
   @doc "The provider answered `429`."
   @spec throttle(GenServer.server()) :: :ok
@@ -73,18 +85,30 @@ defmodule HoldfastEx.StripeGate do
      %{
        bucket: Bucket.new(opts, now()),
        queues: %{safety: :queue.new(), bid: :queue.new()},
-       # monitor ref => :holding, or {kind, from} while queued
+       # monitor ref => :holding, or {kind, from, class, queued at} while queued
        callers: %{},
        timer: nil
      }}
   end
 
   @impl true
-  def handle_call({:acquire, kind}, {pid, _} = from, state) do
+  def handle_call({:acquire, kind, class}, {pid, _} = from, state) do
     ref = Process.monitor(pid)
-    state = put_in(state.callers[ref], {kind, from})
+    state = put_in(state.callers[ref], {kind, from, class, now()})
     state = update_in(state.queues[kind], &:queue.in(ref, &1))
     {:noreply, dispatch(state)}
+  end
+
+  def handle_call(:waiting, _from, state) do
+    now = now()
+
+    longest =
+      Enum.map([:cancel, :capture, :list], fn class ->
+        waits = for {_ref, {:safety, _from, ^class, at}} <- state.callers, do: now - at
+        {class, Enum.max(waits, fn -> 0 end)}
+      end)
+
+    {:reply, longest, state}
   end
 
   @impl true
@@ -126,16 +150,18 @@ defmodule HoldfastEx.StripeGate do
 
       {:value, ref} ->
         case state.callers do
-          %{^ref => {^kind, from}} -> grant(state, kind, ref, from)
+          %{^ref => {^kind, from, class, at}} -> grant(state, kind, ref, {from, class, at})
           _gone -> serve(drop(state, kind), kind)
         end
     end
   end
 
-  defp grant(state, kind, ref, from) do
+  defp grant(state, kind, ref, {from, class, queued_at}) do
     case Bucket.take(state.bucket, kind, now()) do
       {:ok, bucket} ->
         GenServer.reply(from, ref)
+        measurements = %{wait_ms: now() - queued_at}
+        :telemetry.execute([:holdfast_ex, :gate, :granted], measurements, %{class: class})
         state = put_in(state.callers[ref], :holding)
         serve(drop(%{state | bucket: bucket}, kind), kind)
 

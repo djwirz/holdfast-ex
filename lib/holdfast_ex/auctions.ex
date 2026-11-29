@@ -10,6 +10,7 @@ defmodule HoldfastEx.Auctions do
   alias HoldfastEx.EventStore
   alias HoldfastEx.PublicView
   alias HoldfastEx.Snapshots
+  alias HoldfastEx.Trace
 
   @call_margin_ms 1_000
   @attempts 3
@@ -159,7 +160,12 @@ defmodule HoldfastEx.Auctions do
     margin = Keyword.get(opts, :call_margin_ms, @call_margin_ms)
 
     try do
-      GenServer.call(server_name(auction_id), {:place_bid, params, deadline}, deadline + margin)
+      attributes = %{"auction.id": auction_id, "bid.id": params.bid_id}
+
+      Trace.child("auction.call", attributes, fn ->
+        message = {:traced, Trace.context(), {:place_bid, params, deadline}}
+        GenServer.call(server_name(auction_id), message, deadline + margin)
+      end)
     catch
       # Timed out, crashed, stopping, or not there: we don't know what it did.
       :exit, _reason -> recover(auction_id, params, opts, left)

@@ -16,6 +16,7 @@ defmodule HoldfastEx.Web.Router do
   alias HoldfastEx.Payments
   alias HoldfastEx.PublicView
   alias HoldfastEx.RateLimit
+  alias HoldfastEx.Trace
   alias HoldfastEx.Web.Page
   alias HoldfastEx.Web.SSE
   alias HoldfastEx.Web.StripeSignature
@@ -28,6 +29,8 @@ defmodule HoldfastEx.Web.Router do
   # Stripe's events are a few kilobytes.
   @max_webhook_bytes 256_000
 
+  # In every log line this request's process writes.
+  plug(Plug.RequestId)
   plug(:page_files)
   plug(Plug.Head)
   plug(:check_origin)
@@ -135,8 +138,15 @@ defmodule HoldfastEx.Web.Router do
     end
   end
 
+  # The one request that starts a trace (spec §8).
   post "/api/auctions/:id/bids" do
-    signed_in(conn, "sign in to bid", fn conn, user -> place_bid(conn, id, user) end)
+    attributes = %{"http.request.method": "POST", "http.route": "/api/auctions/:id/bids"}
+
+    Trace.root("POST /api/auctions/:id/bids", attributes, fn ->
+      conn = signed_in(conn, "sign in to bid", fn conn, user -> place_bid(conn, id, user) end)
+      Trace.set(%{"http.response.status_code": conn.status})
+      conn
+    end)
   end
 
   get "/api/bids/:id" do
@@ -174,6 +184,7 @@ defmodule HoldfastEx.Web.Router do
          {%{"amount" => amount} = body, conn} when map_size(body) == 1 <- body(conn),
          true <- (is_integer(amount) and amount in 1..@max_amount) || :bad_amount do
       bid = %{user_id: user.id, amount: amount, idempotency_key: key}
+      Trace.set(%{"auction.id": auction_id})
       answer(conn, auction_id, Auctions.place_bid(auction_id, bid))
     else
       :rate_limited ->

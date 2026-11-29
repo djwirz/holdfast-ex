@@ -24,3 +24,17 @@ config :holdfast_ex,
   web_dist: nil
 
 config :logger, level: :warning
+
+# Spans are handed over as they end, to whichever test asks for them.
+config :opentelemetry, span_processor: :simple
+
+# Metrics are collected when a test says so.
+config :opentelemetry_experimental,
+  readers: [
+    %{
+      module: :otel_metric_reader,
+      config: %{exporter: {:otel_metric_exporter_pid, {:otel_metric, :metrics_probe}}}
+    }
+  ]
+
+config :holdfast_ex, metrics_sample_ms: nil

@@ -76,10 +76,14 @@ defmodule HoldfastEx.Test.Peers do
     env
     |> Keyword.merge(memory)
     |> Keyword.put(HoldfastEx.Repo, repo)
-    |> Enum.each(fn {key, value} ->
-      :ok = call(peer, Application, :put_env, [:holdfast_ex, key, value, [persistent: true]])
-    end)
+    |> Enum.each(&put_env(peer, :holdfast_ex, &1))
+
+    # Spans as on this node, so a test can collect a peer's too. No metrics there.
+    Enum.each(Application.get_all_env(:opentelemetry), &put_env(peer, :opentelemetry, &1))
   end
+
+  defp put_env(peer, app, {key, value}),
+    do: :ok = call(peer, Application, :put_env, [app, key, value, [persistent: true]])
 
   # Its own web server, started where it outlives the call that asks for it.
   defp web(peer) do
@@ -97,6 +101,10 @@ defmodule HoldfastEx.Test.Peers do
         :sys.get_state(server).id == auction_id,
         do: server
   end
+
+  @doc "The peer's spans come to this process too."
+  def collect_spans(%__MODULE__{} = peer),
+    do: :ok = call(peer, :otel_simple_processor, :set_exporter, [:otel_exporter_pid, self()])
 
   def call(%__MODULE__{control: control}, module, function, args),
     do: :peer.call(control, module, function, args, 30_000)

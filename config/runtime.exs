@@ -83,6 +83,23 @@ if config_env() != :test do
   # Keyword config merges, so what isn't set keeps config.exs's value.
   if gate != [], do: config(:holdfast_ex, stripe_gate: gate)
 
+  # Traces and metrics go out over OTLP. The exporter reads the endpoint and its
+  # headers (which carry the token) from the standard OTEL_EXPORTER_OTLP_*
+  # variables, so no secret is written into config.
+  if env.("OTEL_EXPORTER_OTLP_ENDPOINT") do
+    config :opentelemetry,
+      traces_exporter: :otlp,
+      resource: [
+        service: [name: "holdfast-ex", instance: [id: Atom.to_string(node())]],
+        deployment: [environment: env.("DEPLOYMENT_ENVIRONMENT") || "local"]
+      ]
+
+    metrics = %{export_interval_ms: 15_000, exporter: {:otel_exporter_metrics_otlp, %{}}}
+
+    config :opentelemetry_experimental,
+      readers: [%{module: :otel_metric_reader, config: metrics}]
+  end
+
   if config_env() == :prod do
     config :holdfast_ex,
       alias_key: System.fetch_env!("ALIAS_KEY"),

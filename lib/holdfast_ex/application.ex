@@ -27,7 +27,14 @@ defmodule HoldfastEx.Application do
            interval_ms: Application.fetch_env!(:holdfast_ex, :sweep_interval_ms)},
           {HoldfastEx.HoldKeeper,
            [name: HoldfastEx.HoldKeeper] ++ Application.fetch_env!(:holdfast_ex, :hold_keeper)}
-        ] ++ web(Application.fetch_env!(:holdfast_ex, :http_port))
+        ] ++
+        web(Application.fetch_env!(:holdfast_ex, :http_port)) ++
+        [
+          # Last, so that its failing restarts nothing else. What is emitted
+          # before it is up goes uncounted.
+          {HoldfastEx.Metrics,
+           interval_ms: Application.fetch_env!(:holdfast_ex, :metrics_sample_ms)}
+        ]
 
     # Each child leans on the ones before it: if one is restarted, so are the
     # ones after it.
@@ -43,7 +50,7 @@ defmodule HoldfastEx.Application do
     HoldfastEx.StripeGate.share(settings, Application.fetch_env!(:holdfast_ex, :node_count))
   end
 
-  # Last, so requests arrive only once everything they need is up.
+  # After what they need, so requests arrive only once that is up.
   defp web(nil), do: []
   defp web(port), do: [{HoldfastEx.Web, port: port}]
 end

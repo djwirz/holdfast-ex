@@ -61,7 +61,7 @@ defmodule HoldfastEx.SSETest do
       Phoenix.PubSub.broadcast(
         HoldfastEx.PubSub,
         SSE.topic(id),
-        {:holdfast_event, previous, event}
+        {:holdfast_event, previous, event, HoldfastEx.Trace.context()}
       )
   end
 

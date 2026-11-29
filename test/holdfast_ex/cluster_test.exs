@@ -14,6 +14,8 @@ defmodule HoldfastEx.ClusterTest do
   alias HoldfastEx.Snapshots
   alias HoldfastEx.Sweep
   alias HoldfastEx.Test.Peers
+  alias HoldfastEx.Test.Spans
+  alias HoldfastEx.Trace
 
   @moduletag :cluster
   @moduletag :capture_log
@@ -51,6 +53,27 @@ defmodule HoldfastEx.ClusterTest do
     {:ok, _} = Auctions.place_bid(auction, offer("ann", 500))
 
     assert {%{event: "bid.accepted", data: %{"amount" => 500}}, _} = next_event(stream)
+  end
+
+  test "one trace crosses both nodes: a bid on one, the owner and a stream", %{peer: peer} do
+    auction = open_auction()
+    _ = server(auction)
+    stream = open_stream(peer.base, auction)
+    assert {%{event: "snapshot"}, stream} = next_event(stream)
+    Spans.collect()
+    :ok = Peers.collect_spans(peer)
+
+    # The bid comes in on the peer; this node owns the auction.
+    Trace.root("bid", %{}, fn ->
+      on(peer, Spans, :bid_in, [Trace.context(), auction, offer("ann", 500)])
+    end)
+
+    assert {%{event: "bid.accepted"}, _} = next_event(stream)
+    spans = Spans.drain()
+    assert [_one_trace] = spans |> Enum.map(& &1.trace) |> Enum.uniq()
+
+    assert Spans.path(spans, Spans.one(spans, "sse.write")) ==
+             ~w(sse.write auction.publish auction.decide_outcome auction.place_bid auction.call bid)
   end
 
   test "the other node's copy follows the owner, and heals after a lost message", %{peer: peer} do

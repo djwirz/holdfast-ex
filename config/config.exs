@@ -52,6 +52,20 @@ config :holdfast_ex,
   # Holdfast's page, as scripts/fetch-page.sh builds it. Served if it's there.
   web_dist: Path.expand("../vendor/holdfast/web/dist", __DIR__),
   sse_heartbeat_ms: 15_000,
-  sse_poll_ms: 10_000
+  sse_poll_ms: 10_000,
+  # How often the pending bids are counted from the log, for the metrics.
+  metrics_sample_ms: 15_000
+
+# Nothing is exported unless OTEL_EXPORTER_OTLP_ENDPOINT says where (runtime.exs).
+config :opentelemetry, traces_exporter: :none
+config :opentelemetry_experimental, readers: []
+
+# Ids that say what a line is about (spec §8).
+config :logger, :default_formatter,
+  metadata: [:request_id, :auction_id, :bid_id, :seq, :payment_intent_id]
+
+if config_env() == :prod do
+  config :logger, :default_handler, formatter: {HoldfastEx.LogFormatter, %{}}
+end
 
 if config_env() == :test, do: import_config("test.exs")

@@ -52,6 +52,9 @@ In another terminal, open an auction that ends in five minutes, then visit http:
 mix holdfast.seed --ends-in 300
 ```
 
+## Traces, metrics and logs
+One bid's trace runs from the request through the auction's process, the append, the Stripe gate and the provider to each event stream written, on whichever node. Metrics cover bid outcomes, latency, the gate, pending bids and holds that shouldn't exist, and four alert rules watch them ([ops/alerts.json](ops/alerts.json), [docs/runbook.md](docs/runbook.md)). Nothing is exported unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set (see [.env.example](.env.example)).
+
 ## Payments
 By default holds are in memory. For Holdfast's shared fake, run it and point a node at it:
 

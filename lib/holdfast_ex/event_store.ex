@@ -290,6 +290,27 @@ defmodule HoldfastEx.EventStore do
   @spec unfinished_ids() :: [Ecto.UUID.t()]
   def unfinished_ids, do: ids(@unfinished)
 
+  # Placed and never resolved. Auctions last a day at most, so a week back is
+  # every bid that could still be waiting.
+  @pending """
+  SELECT count(*), coalesce(extract(epoch FROM now() - min(p.inserted_at)), 0)::float8
+  FROM auction_events p
+  WHERE p.type = 'bid_placed' AND p.inserted_at > now() - interval '7 days'
+    AND NOT EXISTS (
+      SELECT 1 FROM auction_events o
+      WHERE o.auction_id = p.auction_id
+        AND o.type IN ('bid_accepted', 'bid_rejected', 'bid_lost')
+        AND o.data ->> 'bid_id' = p.data ->> 'bid_id'
+    )
+  """
+
+  @doc "How many bids have no outcome, and the oldest one's age in seconds."
+  @spec pending_bids() :: {non_neg_integer(), float()}
+  def pending_bids do
+    %{rows: [[count, oldest]]} = Repo.query!(@pending)
+    {count, oldest}
+  end
+
   defp ids(query) do
     %{rows: rows} = Repo.query!(query)
     Enum.map(rows, fn [id] -> Ecto.UUID.load!(id) end)

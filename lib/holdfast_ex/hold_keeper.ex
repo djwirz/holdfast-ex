@@ -46,9 +46,11 @@ defmodule HoldfastEx.HoldKeeper do
     {capture_failures, captured} = capture_winners(payments, backoff)
     {cancel_failures, canceled} = cancel_unwanted(payments, backoff)
 
+    most = capture_failures |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.max(fn -> 0 end)
+
     :telemetry.execute(
       [:holdfast_ex, :hold_keeper, :pass],
-      %{captured: captured, canceled: canceled},
+      %{captured: captured, canceled: canceled, capture_failures: most},
       %{}
     )
 
@@ -192,9 +194,11 @@ defmodule HoldfastEx.HoldKeeper do
     case payments.list_holds() do
       {:ok, holds} ->
         # The log is read after the list, never before (ADR 0017).
-        holds
-        |> unwanted()
-        |> cancel_all(payments, backoff)
+        unwanted = unwanted(holds)
+        # What the alarm for orphaned holds watches (spec §8).
+        ids = Enum.map(unwanted, & &1.id)
+        :telemetry.execute([:holdfast_ex, :hold_keeper, :listed], %{}, %{unwanted: ids})
+        cancel_all(unwanted, payments, backoff)
 
       {:error, reason} ->
         Logger.warning("hold keeper couldn't list holds: #{reason}")
