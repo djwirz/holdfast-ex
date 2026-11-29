@@ -1,0 +1,48 @@
+{
+  "folder": { "uid": "holdfast-ex", "title": "holdfast-ex" },
+  "group": "holdfast-ex",
+  "intervalSeconds": 60,
+  "contactPoint": "holdfast-ex email",
+  "rules": [
+    {
+      "uid": "hfx-orphaned-holds",
+      "title": "Orphaned holds",
+      "expr": "max by (instance, deployment_environment) (holdfast_holds_unwanted_oldest_seconds)",
+      "above": 180,
+      "for": "1m",
+      "noData": "Alerting",
+      "summary": "A hold that shouldn't exist has been live for more than three minutes, or no metrics arrive at all.",
+      "runbook": "orphaned-holds"
+    },
+    {
+      "uid": "hfx-hold-list-stale",
+      "title": "HoldKeeper can't see the holds",
+      "expr": "max by (instance, deployment_environment) (holdfast_holds_list_age_seconds)",
+      "above": 180,
+      "for": "1m",
+      "noData": "OK",
+      "summary": "HoldKeeper hasn't had the provider's list for more than three minutes, so orphaned holds would go unseen.",
+      "runbook": "holdkeeper-cant-see-the-holds"
+    },
+    {
+      "uid": "hfx-capture-failing",
+      "title": "Capture keeps failing",
+      "expr": "max by (instance, deployment_environment) (holdfast_capture_failures)",
+      "above": 4,
+      "for": "0s",
+      "noData": "OK",
+      "summary": "A winner's capture has failed five times or more in a row.",
+      "runbook": "capture-keeps-failing"
+    },
+    {
+      "uid": "hfx-gate-starving",
+      "title": "Gate is starving cancels",
+      "expr": "max by (instance, deployment_environment, class) (holdfast_gate_safety_wait_seconds{class=~\"cancel|capture\"})",
+      "above": 5,
+      "for": "2m",
+      "noData": "OK",
+      "summary": "A cancel or capture has been waiting more than five seconds for a turn at the Stripe gate, for two minutes.",
+      "runbook": "gate-is-starving-cancels"
+    }
+  ]
+}

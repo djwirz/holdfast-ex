@@ -16,6 +16,9 @@ defmodule HoldfastEx.AuctionServer do
   Each step emits `[:holdfast_ex, :auction, step]` telemetry, with `auction_id`
   and sometimes `bid_id`.
 
+  A bid's trace (`HoldfastEx.Trace`) comes in with the call, is kept beside its
+  authorization Task, and leaves with what is published.
+
   ## Options
     * `:auction_id` (required)
     * `:name` - `nil` for no global name, as a writer nobody can find
@@ -33,8 +36,10 @@ defmodule HoldfastEx.AuctionServer do
   alias HoldfastEx.Event
   alias HoldfastEx.EventStore
   alias HoldfastEx.HoldKeeper
+  alias HoldfastEx.Metrics
   alias HoldfastEx.PublicView
   alias HoldfastEx.Snapshots
+  alias HoldfastEx.Trace
   alias HoldfastEx.Web.SSE
 
   @max_retry_ms 5_000
@@ -57,7 +62,7 @@ defmodule HoldfastEx.AuctionServer do
         Keyword.get(opts, :idle_timeout_ms, Application.get_env(:holdfast_ex, :idle_timeout_ms)),
       # bid_id => callers waiting for it, each with its deadline timer
       waiters: %{},
-      # Task ref => {bid_id, attempt} for authorizations in flight
+      # Task ref => {bid_id, attempt, trace context} for authorizations in flight
       tasks: %{}
     }
 
@@ -93,6 +98,7 @@ defmodule HoldfastEx.AuctionServer do
   def handle_continue(:yield, state), do: {:stop, :normal, state}
 
   def handle_continue(:replay, state) do
+    started = System.monotonic_time()
     events = EventStore.load(state.id)
     core = Auction.replay(events)
 
@@ -100,12 +106,19 @@ defmodule HoldfastEx.AuctionServer do
       {:stop, :normal, state}
     else
       {view, _already_published} = PublicView.fold(state.view, events)
+      replayed_in(started)
       state = republish_soon(%{state | core: core, view: view})
       :ok = Snapshots.publish(view)
       schedule_close(state)
       step(state, :replayed)
       resume(state)
     end
+  end
+
+  defp replayed_in(started) do
+    elapsed = System.monotonic_time() - started
+    ms = System.convert_time_unit(elapsed, :native, :microsecond) / 1_000
+    :telemetry.execute([:holdfast_ex, :auction, :replay], %{duration_ms: ms}, %{})
   end
 
   # Bids with no outcome in the log: the work a restart interrupted (spec §7).
@@ -121,9 +134,18 @@ defmodule HoldfastEx.AuctionServer do
     |> noreply()
   end
 
+  # The caller's trace goes on in this process, for as long as we handle its call.
+  @impl true
+  def handle_call({:traced, context, message}, from, state) do
+    Trace.with_context(context, fn ->
+      Trace.child("auction.place_bid", %{"auction.id": state.id}, fn ->
+        handle_call(message, from, state)
+      end)
+    end)
+  end
+
   # For a node that has no copy of the snapshot (ADR 0014). It runs after the
   # replay, which is ahead of it in the queue.
-  @impl true
   def handle_call(:view, _from, state), do: reply(state, state.view)
 
   # What happened to a hold at the provider. Only this process appends it
@@ -190,25 +212,21 @@ defmodule HoldfastEx.AuctionServer do
   @impl true
   def handle_info({ref, result}, state) when is_map_key(state.tasks, ref) do
     Process.demonitor(ref, [:flush])
-    {{bid_id, attempt}, tasks} = Map.pop!(state.tasks, ref)
+    {{bid_id, attempt, context}, tasks} = Map.pop!(state.tasks, ref)
     state = %{state | tasks: tasks}
-
-    case result do
-      {:transient, _reason} -> retry_later(state, bid_id, attempt)
-      final -> noreply(resolve(state, bid_id, final))
-    end
+    Trace.with_context(context, fn -> authorized(state, bid_id, attempt, result) end)
   end
 
   def handle_info({:DOWN, ref, :process, _pid, _reason}, state)
       when is_map_key(state.tasks, ref) do
-    {{bid_id, attempt}, tasks} = Map.pop!(state.tasks, ref)
-    retry_later(%{state | tasks: tasks}, bid_id, attempt)
+    {{bid_id, attempt, context}, tasks} = Map.pop!(state.tasks, ref)
+    Trace.with_context(context, fn -> retry_later(%{state | tasks: tasks}, bid_id, attempt) end)
   end
 
-  def handle_info({:retry, bid_id, attempt}, state) do
+  def handle_info({:retry, bid_id, attempt, context}, state) do
     case state.core.bids[bid_id] do
       %{status: status} = bid when status in [:pending, :authorized] ->
-        noreply(authorize(state, bid_id, bid, attempt))
+        Trace.with_context(context, fn -> noreply(authorize(state, bid_id, bid, attempt)) end)
 
       _resolved ->
         noreply({:ok, state})
@@ -278,6 +296,16 @@ defmodule HoldfastEx.AuctionServer do
 
   # -- authorization ---------------------------------------------------------
 
+  # What a Task came back with.
+  defp authorized(state, bid_id, attempt, {:transient, _reason}),
+    do: retry_later(state, bid_id, attempt)
+
+  defp authorized(state, bid_id, _attempt, final) do
+    Trace.child("auction.decide_outcome", %{"bid.id": bid_id}, fn ->
+      noreply(resolve(state, bid_id, final))
+    end)
+  end
+
   # The log already has the hold: decide on it, without asking the provider.
   defp authorize(state, bid_id, %{status: :authorized} = bid, _attempt),
     do: resolve(state, bid_id, {:ok, bid.payment_intent_id, bid.amount_capturable})
@@ -293,18 +321,51 @@ defmodule HoldfastEx.AuctionServer do
       placed_at: bid.placed_at
     }
 
+    context = Trace.context()
+
     task =
-      Task.Supervisor.async_nolink(HoldfastEx.TaskSupervisor, state.payments, :authorize, [
-        request
+      Task.Supervisor.async_nolink(HoldfastEx.TaskSupervisor, __MODULE__, :run_authorization, [
+        state.payments,
+        request,
+        context,
+        attempt
       ])
 
     step(state, :authorize_started, bid_id)
-    {:ok, put_in(state.tasks[task.ref], {bid_id, attempt})}
+    {:ok, put_in(state.tasks[task.ref], {bid_id, attempt, context})}
   end
+
+  # In the Task.
+  @doc false
+  def run_authorization(payments, request, context, attempt) do
+    Trace.with_context(context, fn ->
+      attributes = %{"bid.id": request.bid_id, "auction.id": request.auction_id, attempt: attempt}
+      Trace.child("payments.authorize", attributes, fn -> timed_authorize(payments, request) end)
+    end)
+  end
+
+  defp timed_authorize(payments, request) do
+    started = System.monotonic_time(:millisecond)
+    result = payments.authorize(request)
+    ms = System.monotonic_time(:millisecond) - started
+    answer = authorization_kind(result)
+    Trace.set(%{result: answer})
+
+    _ =
+      with {:ok, intent, _amount} <- result, do: Trace.set(%{"payment_intent.id": intent})
+
+    :telemetry.execute([:holdfast_ex, :authorize, :stop], %{duration_ms: ms}, %{result: answer})
+    result
+  end
+
+  defp authorization_kind({:ok, _intent, _amount}), do: "held"
+  defp authorization_kind({:error, _reason}), do: "refused"
+  defp authorization_kind({:transient, _reason}), do: "transient"
 
   defp retry_later(state, bid_id, attempt) do
     wait = min(state.retry_ms * Integer.pow(2, min(attempt - 1, 10)), @max_retry_ms)
-    _ = Process.send_after(self(), {:retry, bid_id, attempt + 1}, wait)
+    message = {:retry, bid_id, attempt + 1, Trace.context()}
+    _ = Process.send_after(self(), message, wait)
     noreply({:ok, state})
   end
 
@@ -342,12 +403,21 @@ defmodule HoldfastEx.AuctionServer do
   defp commit(state, events) do
     next_seq = state.core.version + 1
 
-    with {:ok, stamped} <- EventStore.append(state.id, next_seq, events, guard(state, events)) do
+    with {:ok, stamped} <- append(state, next_seq, events) do
+      :ok = Metrics.appended(state.id, stamped)
       core = Enum.reduce(stamped, state.core, &Auction.apply(&2, &1))
       state = show(%{state | core: core}, stamped)
       if Enum.any?(stamped, &changes_holds?/1), do: HoldKeeper.nudge()
       {:ok, state}
     end
+  end
+
+  defp append(state, next_seq, events) do
+    attributes = %{"auction.id": state.id, "event.seq": next_seq, "event.count": length(events)}
+
+    Trace.child("auction.append", attributes, fn ->
+      EventStore.append(state.id, next_seq, events, guard(state, events))
+    end)
   end
 
   # A hold may have stopped mattering, or the winner may be due its capture.
@@ -360,12 +430,19 @@ defmodule HoldfastEx.AuctionServer do
     {view, published} = PublicView.fold(state.view, stamped)
     :ok = Snapshots.publish(view)
 
-    Enum.each(published, fn {previous, event} ->
-      message = {:holdfast_event, previous, event}
-      :ok = Phoenix.PubSub.broadcast(HoldfastEx.PubSub, SSE.topic(state.id), message)
-    end)
+    Enum.each(published, &broadcast(state.id, &1))
 
     republish_soon(%{state | view: view})
+  end
+
+  # The trace goes with the message, to each node that writes it to a browser.
+  defp broadcast(auction_id, {previous, event}) do
+    attributes = %{"auction.id": auction_id, "event.seq": event.version}
+
+    Trace.child("auction.publish", attributes, fn ->
+      message = {:holdfast_event, previous, event, Trace.context()}
+      :ok = Phoenix.PubSub.broadcast(HoldfastEx.PubSub, SSE.topic(auction_id), message)
+    end)
   end
 
   # One timer at a time.

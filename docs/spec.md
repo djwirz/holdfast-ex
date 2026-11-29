@@ -265,8 +265,9 @@ And the design rule they rest on, tested directly:
   - Pending bids by age.
   - Replay time per auction start.
   - Holds live at the provider that shouldn't be. This one is the alarm.
+- **Where:** traces and metrics go over OTLP to Grafana Cloud when configured (ADR 0022). Logs stay on the host.
 - **Alerts:**
-  - Orphaned holds above zero for more than a few minutes.
+  - Orphaned holds above zero for more than a few minutes, or no way to tell: no list of holds, or no metrics.
   - Repeated capture failures.
   - The gate starving cancels.
   - The budget alert.

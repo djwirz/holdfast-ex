@@ -65,6 +65,9 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q-D3 | Hosting and its budget limit | Railway Hobby, a $10 hard limit and an email alert before the first deploy | The one managed option read that has a hard limit within budget | Dan, 2026-11-29 | 0021 |
 | Q-S1 | A winner's capture that can never succeed is retried for ever. What ends it? | The slice 6 alert, then a runbook step. No automatic give-up | A person decides what happens to a winner who can't be charged | Dan, 2026-11-29 | 0017 |
 | Q-G1 | An auction's holds are placed by its owner's node, which has only that node's share of the account's rate. Should shares follow demand? | Left as it is until a deploy needs it. Any change is made for this system's own reasons and before a comparison run sheet pins a commit | One node is deployed, so it has the whole rate | Dan, 2026-11-29 | 0008 |
+| Q-V1 (slice 6, telemetry) | Versions first used for traces and metrics | opentelemetry_api 1.5.1, opentelemetry 1.7.0, opentelemetry_exporter 1.11.0, opentelemetry_experimental and its API 0.6.0 (metrics are experimental in Erlang), checked 2026-11-29. The rest of Q-V1 stays open | Current releases | planner | 0022 |
+| Q45 | Where traces and metrics go, and how metrics are made | Grafana Cloud Free over OTLP; the experimental metrics SDK; spans by hand, no instrumentation libraries | The least running machinery that gives a trace picture and email alerts at no cost | Dan, 2026-11-29 (approved the slice plan) | 0022 |
+| Q46 | When an alert fires | A hold unwanted for 3 minutes (or no metrics), the holds' list unread for 3 minutes, 5 capture failures in a row, a cancel or capture queued over 5 seconds for 2 minutes | Normal passes cancel within seconds, so minutes mean something is stuck. Revisit after the drills | planner | |
 
 ## Still open
 | # | Question | Leaning | Who answers | By |

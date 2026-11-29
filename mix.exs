@@ -42,6 +42,13 @@ defmodule HoldfastEx.MixProject do
       {:bandit, "~> 1.15"},
       {:phoenix_pubsub, "~> 2.4"},
       {:req, "~> 0.7.5"},
+      {:opentelemetry_api, "~> 1.5"},
+      {:opentelemetry_api_experimental, "~> 0.6.0"},
+      # The exporter before the SDK, so it is up when the SDK starts.
+      {:opentelemetry_exporter, "~> 1.11"},
+      {:opentelemetry, "~> 1.7"},
+      # Metrics are still experimental in Erlang, so pinned to one minor (ADR 0022).
+      {:opentelemetry_experimental, "~> 0.6.0"},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}

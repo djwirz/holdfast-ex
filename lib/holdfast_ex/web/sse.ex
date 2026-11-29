@@ -14,6 +14,7 @@ defmodule HoldfastEx.Web.SSE do
   alias HoldfastEx.Auctions
   alias HoldfastEx.EventStore
   alias HoldfastEx.PublicView
+  alias HoldfastEx.Trace
 
   @retry_ms 2_000
 
@@ -75,8 +76,8 @@ defmodule HoldfastEx.Web.SSE do
   defp loop(stream) do
     result =
       receive do
-        {:holdfast_event, previous, event} ->
-          deliver(stream, previous, event)
+        {:holdfast_event, previous, event, context} ->
+          Trace.with_context(context, fn -> deliver(stream, previous, event) end)
 
         {__MODULE__, :heartbeat} ->
           _ = tick(:heartbeat)
@@ -100,8 +101,14 @@ defmodule HoldfastEx.Web.SSE do
     cond do
       version <= last -> {:ok, stream}
       previous > last -> catch_up(stream)
-      true -> send_event(stream, event)
+      true -> traced_send(stream, event)
     end
+  end
+
+  # One span for each browser written to, on whichever node holds its connection.
+  defp traced_send(stream, event) do
+    attributes = %{"auction.id": stream.id, "event.seq": event.version}
+    Trace.child("sse.write", attributes, fn -> send_event(stream, event) end)
   end
 
   defp catch_up(stream) do
