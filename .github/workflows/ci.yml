@@ -55,7 +55,8 @@ jobs:
       - run: mix test --warnings-as-errors
 
   # Holdfast's shared fake and k6 storm from the pinned commit, as black boxes
-  # (spec §10): the adapter against the fake, then a short storm and the checker.
+  # (spec §10): the adapter against the fake, the two-node tests, then a short
+  # storm against two clustered nodes and the checker.
   storm:
     runs-on: ubuntu-24.04
     services:
@@ -91,14 +92,17 @@ jobs:
       - run: mix test --only shared_fake
         env:
           MIX_ENV: test
+      - run: mix test --only cluster
+        env:
+          MIX_ENV: test
       - run: scripts/storm.sh
         env:
           VUS: 20
           BIDS_PER_VU: 8
           ENDS_IN: 15
-      - name: Node log, if the storm failed
+      - name: Node logs, if the storm failed
         if: failure()
-        run: tail -n 200 tmp/storm/*.node.log || true
+        run: tail -n 200 tmp/storm/*.hf?.log || true
 
   # The page is Holdfast's, built from the pinned commit (ADR 0011).
   page:

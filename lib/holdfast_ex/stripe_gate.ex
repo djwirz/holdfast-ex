@@ -20,6 +20,34 @@ defmodule HoldfastEx.StripeGate do
   def start_link(opts),
     do: GenServer.start_link(__MODULE__, opts, Keyword.take(opts, [:name]))
 
+  @doc """
+  One node's share of the account's settings, when `nodes` gates spend it (ADR
+  0008, decisions log Q10): the rate, and also the burst, the slots and the
+  reserves, so that together they send no more in a second (burst plus rate) than
+  one node would. Each keeps at least one reserved token and slot and room for a
+  bid; where those floors take more than an even part of the burst, the rate gives
+  it back. With too many nodes there is no rate left, and the gate refuses to start.
+  """
+  @spec share(keyword(), pos_integer()) :: keyword()
+  def share(opts, 1), do: opts
+
+  def share(opts, nodes) do
+    part = fn option -> div(Keyword.fetch!(opts, option), nodes) end
+    reserve_tokens = max(part.(:reserve_tokens), 1)
+    reserve_in_flight = max(part.(:reserve_in_flight), 1)
+    rate = Keyword.fetch!(opts, :rate)
+    burst = max(part.(:burst), reserve_tokens + 1)
+    in_a_second = rate + Keyword.fetch!(opts, :burst)
+
+    Keyword.merge(opts,
+      rate: min(rate / nodes, (in_a_second - nodes * burst) / nodes),
+      burst: burst,
+      max_in_flight: max(part.(:max_in_flight), reserve_in_flight + 1),
+      reserve_tokens: reserve_tokens,
+      reserve_in_flight: reserve_in_flight
+    )
+  end
+
   @doc "Runs `fun` in the calling process when it is this call's turn."
   @spec run(GenServer.server(), class(), (-> result)) :: result when result: var
   def run(gate \\ __MODULE__, class, fun) do

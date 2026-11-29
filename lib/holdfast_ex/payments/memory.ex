@@ -17,14 +17,17 @@ defmodule HoldfastEx.Payments.Memory do
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
-  @impl HoldfastEx.Payments
-  def authorize(request), do: unwrap(GenServer.call(__MODULE__, {:authorize, request}, :infinity))
+  # Two-node tests share one provider, as two nodes share Stripe: `{Memory, node}`.
+  defp server, do: Application.get_env(:holdfast_ex, :memory_server, __MODULE__)
 
   @impl HoldfastEx.Payments
-  def cancel(intent), do: GenServer.call(__MODULE__, {:cancel, intent})
+  def authorize(request), do: unwrap(GenServer.call(server(), {:authorize, request}, :infinity))
 
   @impl HoldfastEx.Payments
-  def capture(intent, amount), do: GenServer.call(__MODULE__, {:capture, intent, amount})
+  def cancel(intent), do: GenServer.call(server(), {:cancel, intent})
+
+  @impl HoldfastEx.Payments
+  def capture(intent, amount), do: GenServer.call(server(), {:capture, intent, amount})
 
   @impl HoldfastEx.Payments
   def list_holds do
@@ -33,39 +36,39 @@ defmodule HoldfastEx.Payments.Memory do
   end
 
   @doc "Every intent made, with its status: `:held`, `:canceled` or `:captured`."
-  def audit, do: GenServer.call(__MODULE__, :audit)
+  def audit, do: GenServer.call(server(), :audit)
 
   @doc "A hold the auction never asked for, as a crashed writer might leave."
-  def place_hold(intent), do: GenServer.call(__MODULE__, {:place_hold, intent})
+  def place_hold(intent), do: GenServer.call(server(), {:place_hold, intent})
 
   @doc "A function from `:cancel` or `:capture` and an intent id to `:ok` or `{:error, reason}`."
-  def script_effects(fun), do: GenServer.call(__MODULE__, {:script_effects, fun})
+  def script_effects(fun), do: GenServer.call(server(), {:script_effects, fun})
 
   # A crash has to happen in the caller, not here.
   defp unwrap(:crash), do: raise("payment provider connection lost")
   defp unwrap(result), do: result
 
   @doc "Forgets every hold, script and pause."
-  def reset, do: GenServer.call(__MODULE__, :reset)
+  def reset, do: GenServer.call(server(), :reset)
 
   @doc "A function from a request and its attempt number (from 1) to an answer."
   @spec script((HoldfastEx.Payments.request(), pos_integer() -> answer())) :: :ok
-  def script(fun), do: GenServer.call(__MODULE__, {:script, fun})
+  def script(fun), do: GenServer.call(server(), {:script, fun})
 
   @doc "From now on, answers wait for `release/1`. Holds are still made."
-  def pause, do: GenServer.call(__MODULE__, :pause)
+  def pause, do: GenServer.call(server(), :pause)
 
   @doc "Delivers the answers waiting for one bid, or for all and stops pausing."
-  def release(bid_id \\ :all), do: GenServer.call(__MODULE__, {:release, bid_id})
+  def release(bid_id \\ :all), do: GenServer.call(server(), {:release, bid_id})
 
   @doc "The bids whose answers are waiting."
-  def waiting, do: GenServer.call(__MODULE__, :waiting)
+  def waiting, do: GenServer.call(server(), :waiting)
 
   @doc "The holds made, as `%{bid_id => payment_intent_id}`."
-  def holds, do: GenServer.call(__MODULE__, :holds)
+  def holds, do: GenServer.call(server(), :holds)
 
   @doc "How often this bid has asked."
-  def calls(bid_id), do: GenServer.call(__MODULE__, {:calls, bid_id})
+  def calls(bid_id), do: GenServer.call(server(), {:calls, bid_id})
 
   @impl GenServer
   def init(nil), do: {:ok, fresh()}

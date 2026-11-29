@@ -78,6 +78,31 @@ defmodule HoldfastEx.StripeGateTest do
     end
   end
 
+  describe "a node's share" do
+    test "of the defaults: all the nodes together stay within the account's limit" do
+      defaults = [rate: 20, burst: 5, max_in_flight: 8, reserve_tokens: 2, reserve_in_flight: 2]
+      assert StripeGate.share(defaults, 1) == defaults
+
+      for nodes <- 2..6 do
+        share = StripeGate.share(defaults, nodes)
+        assert %Bucket{} = Bucket.new(share, 0)
+        # At most the burst and one second's refill go in any second.
+        assert nodes * (share[:burst] + share[:rate]) <= 25 + 1.0e-9
+      end
+
+      two = StripeGate.share(defaults, 2)
+
+      assert Enum.sort(two) ==
+               Enum.sort(
+                 rate: 10.0,
+                 burst: 2,
+                 max_in_flight: 4,
+                 reserve_tokens: 1,
+                 reserve_in_flight: 1
+               )
+    end
+  end
+
   describe "the process" do
     setup do
       # So slow a refill that only the reserve can explain a quick cancel.
