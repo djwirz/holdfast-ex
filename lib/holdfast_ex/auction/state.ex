@@ -25,7 +25,8 @@ defmodule HoldfastEx.Auction.State do
           status: bid_status(),
           reason: Event.BidRejected.reason() | Event.BidLost.reason() | nil,
           payment_intent_id: String.t() | nil,
-          amount_capturable: non_neg_integer() | nil
+          amount_capturable: non_neg_integer() | nil,
+          placed_at: DateTime.t() | nil
         }
 
   @type t :: %__MODULE__{

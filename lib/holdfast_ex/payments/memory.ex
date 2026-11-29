@@ -5,7 +5,7 @@ defmodule HoldfastEx.Payments.Memory do
   answer. It outlives the auction servers, as Stripe does.
 
   Tests can `pause/0` it, so a hold exists but its answer hasn't arrived, and
-  script what it says.
+  script what it says to an authorization, a cancel or a capture.
   """
 
   use GenServer
@@ -19,6 +19,27 @@ defmodule HoldfastEx.Payments.Memory do
 
   @impl HoldfastEx.Payments
   def authorize(request), do: unwrap(GenServer.call(__MODULE__, {:authorize, request}, :infinity))
+
+  @impl HoldfastEx.Payments
+  def cancel(intent), do: GenServer.call(__MODULE__, {:cancel, intent})
+
+  @impl HoldfastEx.Payments
+  def capture(intent, amount), do: GenServer.call(__MODULE__, {:capture, intent, amount})
+
+  @impl HoldfastEx.Payments
+  def list_holds do
+    held = for %{status: :held} = intent <- audit(), do: Map.delete(intent, :status)
+    {:ok, held}
+  end
+
+  @doc "Every intent made, with its status: `:held`, `:canceled` or `:captured`."
+  def audit, do: GenServer.call(__MODULE__, :audit)
+
+  @doc "A hold the auction never asked for, as a crashed writer might leave."
+  def place_hold(intent), do: GenServer.call(__MODULE__, {:place_hold, intent})
+
+  @doc "A function from `:cancel` or `:capture` and an intent id to `:ok` or `{:error, reason}`."
+  def script_effects(fun), do: GenServer.call(__MODULE__, {:script_effects, fun})
 
   # A crash has to happen in the caller, not here.
   defp unwrap(:crash), do: raise("payment provider connection lost")
@@ -55,7 +76,9 @@ defmodule HoldfastEx.Payments.Memory do
       paused?: false,
       answers: %{},
       calls: %{},
-      waiting: %{}
+      waiting: %{},
+      intents: %{},
+      effects: fn _operation, _intent -> :ok end
     }
   end
 
@@ -105,6 +128,30 @@ defmodule HoldfastEx.Payments.Memory do
   def handle_call({:calls, bid_id}, _from, state),
     do: {:reply, Map.get(state.calls, bid_id, 0), state}
 
+  def handle_call(:audit, _from, state), do: {:reply, Map.values(state.intents), state}
+
+  def handle_call({:place_hold, intent}, _from, state),
+    do: {:reply, :ok, put_in(state.intents[intent.id], Map.put(intent, :status, :held))}
+
+  def handle_call({:script_effects, fun}, _from, state),
+    do: {:reply, :ok, %{state | effects: fun}}
+
+  def handle_call({:cancel, id}, _from, state), do: effect(state, :cancel, id, :canceled)
+
+  def handle_call({:capture, id, _amount}, _from, state),
+    do: effect(state, :capture, id, :captured)
+
+  # Reaching the state it was meant to reach counts as success, as with Stripe.
+  defp effect(state, operation, id, wanted) do
+    case {state.intents[id], state.effects.(operation, id)} do
+      {nil, _} -> {:reply, {:error, "not_found"}, state}
+      {_, {:error, reason}} -> {:reply, {:error, reason}, state}
+      {%{status: ^wanted}, :ok} -> {:reply, :ok, state}
+      {%{status: :held}, :ok} -> {:reply, :ok, put_in(state.intents[id].status, wanted)}
+      {%{status: status}, :ok} -> {:reply, {:error, Atom.to_string(status)}, state}
+    end
+  end
+
   defp answer(%{answers: answers} = state, %{bid_id: bid_id} = request, attempt) do
     case answers do
       %{^bid_id => result} ->
@@ -112,11 +159,22 @@ defmodule HoldfastEx.Payments.Memory do
 
       _ ->
         case state.script.(request, attempt) do
-          :approve -> final(state, bid_id, {:ok, "pi_#{bid_id}", request.amount})
-          {:decline, reason} -> final(state, bid_id, {:error, reason})
-          other -> {other, state}
+          :approve ->
+            state |> hold(request) |> final(bid_id, {:ok, "pi_#{bid_id}", request.amount})
+
+          {:decline, reason} ->
+            final(state, bid_id, {:error, reason})
+
+          other ->
+            {other, state}
         end
     end
+  end
+
+  defp hold(state, %{bid_id: bid_id, auction_id: auction_id}) do
+    id = "pi_#{bid_id}"
+    intent = %{id: id, bid_id: bid_id, auction_id: auction_id, status: :held}
+    put_in(state.intents[id], intent)
   end
 
   defp final(state, bid_id, result), do: {result, put_in(state.answers[bid_id], result)}

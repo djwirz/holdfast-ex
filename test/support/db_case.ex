@@ -28,7 +28,7 @@ defmodule HoldfastEx.Test.DBCase do
 
   setup tags do
     stop_auctions()
-    Repo.query!("TRUNCATE auction_events, bid_keys, users, sessions")
+    Repo.query!("TRUNCATE auction_events, bid_keys, users, sessions, stripe_events")
     HoldfastEx.RateLimit.reset()
     Memory.reset()
     # Callbacks run last-first: stop the servers, then check what they left.

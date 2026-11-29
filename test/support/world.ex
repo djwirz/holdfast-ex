@@ -14,13 +14,26 @@ defmodule HoldfastEx.Test.World do
 
   alias HoldfastEx.Auction
   alias HoldfastEx.Event
+  alias HoldfastEx.Holds
   alias HoldfastEx.Test.Log
 
   # The auction of `Log.created/0`.
   @starts_ms 1_000
   @ends_ms 61_000
 
-  defstruct log: [], state: nil, now: 0, provider: %{}, next_bid: 1, seen: MapSet.new()
+  defstruct log: [],
+            state: nil,
+            now: 0,
+            provider: %{},
+            next_bid: 1,
+            seen: MapSet.new(),
+            # HoldKeeper's side: what it canceled and captured at the provider,
+            # what it has ever judged unwanted, and how much of the log it acted
+            # on. A crash can't unwrite what was committed before an effect.
+            canceled: MapSet.new(),
+            captured: MapSet.new(),
+            condemned: MapSet.new(),
+            floor: 1
 
   @doc "Every situation a run can note."
   def situations do
@@ -42,7 +55,11 @@ defmodule HoldfastEx.Test.World do
       :repeat_changed_amount,
       :crash_with_bid_pending,
       :crash_between_hold_and_outcome,
-      :crash_lost_the_close
+      :crash_lost_the_close,
+      :hold_canceled,
+      :cancel_failed,
+      :winner_captured,
+      :crash_after_a_cancel
     ]
   end
 
@@ -71,7 +88,8 @@ defmodule HoldfastEx.Test.World do
       {3, retry()},
       {3, StreamData.tuple({StreamData.constant(:crash), StreamData.integer(0..200)})},
       {2, jump()},
-      {2, StreamData.constant(:close)}
+      {2, StreamData.constant(:close)},
+      {5, StreamData.tuple({StreamData.constant(:keep), StreamData.boolean()})}
     ])
   end
 
@@ -175,7 +193,7 @@ defmodule HoldfastEx.Test.World do
   # is left and carries on, re-authorizing whatever is pending. The provider
   # still remembers its answer for every bid the log still has.
   def step(world, {:crash, point}) do
-    keep = 1 + rem(point, length(world.log))
+    keep = max(1 + rem(point, length(world.log)), world.floor)
     {log, lost} = Enum.split(world.log, keep)
     state = Auction.replay(log)
 
@@ -195,6 +213,73 @@ defmodule HoldfastEx.Test.World do
       Enum.any?(lost, &match?(%{data: %Event.AuctionClosed{}}, &1)),
       :crash_lost_the_close
     )
+    |> note_if(MapSet.size(world.canceled) > 0, :crash_after_a_cancel)
+  end
+
+  # One HoldKeeper pass. Cancels may fail, which only leaves work for the next.
+  def step(world, {:keep, fail?}) do
+    world |> keep_cancel(fail?) |> keep_capture(fail?)
+  end
+
+  @doc "The holds live at the provider, including ones whose answer hasn't arrived."
+  def live_holds(world) do
+    answered =
+      for {bid_id, {:ok, intent, _}} <- world.provider, do: %{id: intent, bid_id: bid_id}
+
+    in_flight =
+      for {bid_id, _bid} <- pending(world), not Map.has_key?(world.provider, bid_id) do
+        %{id: "pi_#{bid_id}", bid_id: bid_id}
+      end
+
+    Enum.reject(answered ++ in_flight, fn %{id: id} ->
+      MapSet.member?(world.canceled, id) or MapSet.member?(world.captured, id)
+    end)
+  end
+
+  defp keep_cancel(world, fail?) do
+    unwanted = Holds.unwanted(world.state, live_holds(world))
+    # Judging reads the committed log, so a crash can't unwrite what it read.
+    world =
+      if unwanted == [],
+        do: world,
+        else: %{world | condemned: Enum.into(unwanted, world.condemned), floor: length(world.log)}
+
+    cond do
+      unwanted == [] ->
+        world
+
+      fail? ->
+        note(world, :cancel_failed)
+
+      true ->
+        Enum.reduce(unwanted, world, fn %{id: id}, world ->
+          world = %{world | canceled: MapSet.put(world.canceled, id)}
+          world = command!(world, {:record_release, id})
+          note(%{world | floor: length(world.log)}, :hold_canceled)
+        end)
+    end
+  end
+
+  defp keep_capture(world, fail?) do
+    case Holds.capture_due(world.state) do
+      nil ->
+        world
+
+      _due when fail? ->
+        command!(world, {:record_capture, {:error, "card_declined"}})
+
+      %{payment_intent_id: intent} ->
+        world = %{world | captured: MapSet.put(world.captured, intent)}
+        world = command!(world, {:record_capture, :ok})
+        note(%{world | floor: length(world.log)}, :winner_captured)
+    end
+  end
+
+  @doc "Everything left to do is done: results in, closed, and HoldKeeper caught up."
+  def settle(world) do
+    world = Enum.reduce(pending(world), world, fn _, w -> step(w, {:resolve, 0, :full}) end)
+    world = step(world, {:jump, @ends_ms})
+    world |> step(:close) |> step({:keep, false}) |> step({:keep, false})
   end
 
   @doc "Bids with no outcome yet, oldest first: the authorizations in flight."

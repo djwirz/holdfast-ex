@@ -151,8 +151,8 @@ defmodule HoldfastEx.Invariants do
   @doc """
   4. Once everything is idle, the only live holds are the current high's (open)
   or the winner's (closed, until captured). `live` is the payment intent ids the
-  provider still holds. Only meaningful when nothing is in flight, and nothing
-  releases holds before slice 4.
+  provider still holds. Only meaningful when nothing is in flight, and the
+  provider's record is read after HoldKeeper has caught up.
   """
   @spec no_orphaned_holds([Event.t()], Enumerable.t(String.t())) :: [violation()]
   def no_orphaned_holds(events, live) do
@@ -182,6 +182,21 @@ defmodule HoldfastEx.Invariants do
   end
 
   @doc """
+  5, at the provider: no bid has two intents, whatever became of them. `intents`
+  is every intent the provider made for the auction, as `%{id: _, bid_id: _}`.
+  """
+  @spec one_intent_per_bid([
+          %{:id => String.t(), :bid_id => String.t(), optional(atom()) => term()}
+        ]) ::
+          [violation()]
+  def one_intent_per_bid(intents) do
+    for {bid_id, [_, _ | _] = made} <- Enum.group_by(intents, & &1.bid_id) do
+      ids = made |> Enum.map(& &1.id) |> Enum.sort() |> Enum.join(", ")
+      %{invariant: 5, seq: nil, message: "bid #{bid_id} has two intents: #{ids}"}
+    end
+  end
+
+  @doc """
   5. A user's key makes one bid, and a bid gets one hold and one outcome.
   """
   @spec idempotent([Event.t()]) :: [violation()]
@@ -205,6 +220,8 @@ defmodule HoldfastEx.Invariants do
   defp claims(%Event.HoldAuthorized{} = held),
     do: [{:hold_for_bid, held.bid_id}, {:payment_intent, held.payment_intent_id}]
 
+  defp claims(%Event.HoldReleased{payment_intent_id: id}), do: [{:release, id}]
+  defp claims(%Event.CaptureSucceeded{}), do: [:capture]
   defp claims(%Event.BidAccepted{bid_id: id}), do: [{:outcome, id}]
   defp claims(%Event.BidRejected{bid_id: id}), do: [{:outcome, id}]
   defp claims(%Event.BidLost{bid_id: id}), do: [{:outcome, id}]

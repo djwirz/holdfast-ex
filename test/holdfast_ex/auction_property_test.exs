@@ -13,6 +13,7 @@ defmodule HoldfastEx.AuctionPropertyTest do
 
   alias HoldfastEx.Auction
   alias HoldfastEx.Event
+  alias HoldfastEx.Holds
   alias HoldfastEx.Invariants
   alias HoldfastEx.Test.Log
   alias HoldfastEx.Test.World
@@ -38,7 +39,13 @@ defmodule HoldfastEx.AuctionPropertyTest do
           world
         end)
 
-      count(world.seen)
+      settled = World.settle(world)
+      assert_sound(settled)
+      live = Enum.map(World.live_holds(settled), & &1.id)
+      assert Invariants.no_orphaned_holds(settled.log, live) == []
+      assert Holds.capture_due(settled.state) == nil
+
+      count(settled.seen)
     end
 
     report(Process.get(:counts))
@@ -86,6 +93,19 @@ defmodule HoldfastEx.AuctionPropertyTest do
 
     assert world.state.last_public_seq == last_public.seq
     assert world.state.version == length(world.log)
+
+    # What was ever unwanted stays so (ADR 0017), and a hold the auction may yet
+    # need is never canceled.
+    condemned = MapSet.to_list(world.condemned)
+    assert Holds.unwanted(world.state, condemned) == condemned
+
+    high = world.state.current_high
+    needed = Enum.map(World.pending(world), &elem(&1, 0)) ++ if(high, do: [high.bid_id], else: [])
+
+    for %{bid_id: bid_id, id: id} <- condemned do
+      refute bid_id in needed and not MapSet.member?(world.captured, id),
+             "canceled the hold of #{bid_id}, still needed"
+    end
   end
 
   defp count(seen) do

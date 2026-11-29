@@ -10,17 +10,23 @@ defmodule HoldfastEx.Web.Router do
   alias HoldfastEx.Accounts
   alias HoldfastEx.Alias
   alias HoldfastEx.Auctions
+  alias HoldfastEx.Cards
   alias HoldfastEx.EventStore
+  alias HoldfastEx.HoldKeeper
+  alias HoldfastEx.Payments
   alias HoldfastEx.PublicView
   alias HoldfastEx.RateLimit
   alias HoldfastEx.Web.Page
   alias HoldfastEx.Web.SSE
+  alias HoldfastEx.Web.StripeSignature
 
   @cookie "holdfast_session"
   # Stripe's largest PaymentIntent amount: eight digits of cents.
   @max_amount 99_999_999
   @max_key_length 100
   @max_body_bytes 1_000
+  # Stripe's events are a few kilobytes.
+  @max_webhook_bytes 256_000
 
   plug(:page_files)
   plug(Plug.Head)
@@ -29,12 +35,13 @@ defmodule HoldfastEx.Web.Router do
   plug(:dispatch)
 
   get "/api/config" do
+    card_required = card_required?()
+
     json(conn, 200, %{
       githubSignIn: false,
       devSignIn: env(:dev_sign_in),
-      # The in-memory adapter needs no card.
-      cardRequired: false,
-      stripePublishableKey: nil
+      cardRequired: card_required,
+      stripePublishableKey: if(card_required, do: env(:stripe_publishable_key))
     })
   end
 
@@ -65,8 +72,38 @@ defmodule HoldfastEx.Web.Router do
 
   get "/api/me" do
     signed_in(conn, "sign in first", fn conn, user ->
-      json(conn, 200, %{user: %{login: user.login}, hasCard: false, cardRequired: false})
+      json(conn, 200, %{
+        user: %{login: user.login},
+        hasCard: Accounts.saved_card(user.id) != nil,
+        cardRequired: card_required?()
+      })
     end)
+  end
+
+  # Card setup exists only with real Stripe (spec §6).
+  post "/api/me/card/setup" do
+    card_route(conn, fn conn, user ->
+      case Cards.start_setup(user.id) do
+        {:ok, secret} -> json(conn, 200, %{clientSecret: secret})
+        {:error, :unavailable} -> unavailable(conn)
+      end
+    end)
+  end
+
+  post "/api/me/card" do
+    card_route(conn, fn conn, user ->
+      case body(conn) do
+        {%{"setupIntentId" => id}, conn} when is_binary(id) -> finish_card(conn, user, id)
+        {_other, conn} -> error(conn, 400, "bad_request", "a setupIntentId is required")
+      end
+    end)
+  end
+
+  post "/api/stripe/webhook" do
+    case Application.get_env(:holdfast_ex, :stripe_webhook_secret) do
+      nil -> not_found(conn)
+      secret -> webhook(conn, secret)
+    end
   end
 
   get "/api/auctions" do
@@ -187,6 +224,65 @@ defmodule HoldfastEx.Web.Router do
       _ -> :bad_key
     end
   end
+
+  # -- cards and the webhook -------------------------------------------------
+
+  defp card_required?, do: Payments.adapter() == Payments.Stripe
+
+  # Each card call is a Stripe call, so it is rate limited like a bid.
+  defp card_route(conn, fun) do
+    if card_required?() do
+      signed_in(conn, "sign in first", &limited_card(&1, &2, fun))
+    else
+      not_found(conn)
+    end
+  end
+
+  defp limited_card(conn, user, fun) do
+    if RateLimit.allow?({:card, user.id}, env(:bid_rate_limit)),
+      do: fun.(conn, user),
+      else: too_many(conn)
+  end
+
+  defp finish_card(conn, user, setup_intent_id) do
+    case Cards.finish_setup(user.id, setup_intent_id) do
+      :ok ->
+        json(conn, 200, %{hasCard: true})
+
+      :refused ->
+        message = "that card setup did not finish for this account"
+        error(conn, 422, "card_not_saved", message)
+
+      {:error, :unavailable} ->
+        unavailable(conn)
+    end
+  end
+
+  # The signature is over the raw bytes, so they are read before any decoding.
+  defp webhook(conn, secret) do
+    with {:ok, raw, conn} <- read_body(conn, length: @max_webhook_bytes),
+         header = conn |> get_req_header("stripe-signature") |> List.first(),
+         true <- StripeSignature.valid?(header, raw, secret),
+         {:ok, %{"id" => id, "type" => type} = event} when is_binary(id) and is_binary(type) <-
+           JSON.decode(raw) do
+      if Accounts.record_stripe_event(id, type) == :new, do: hurry(event)
+      json(conn, 200, %{received: true})
+    else
+      _ -> error(conn, 400, "bad_request", "not a signed Stripe event")
+    end
+  end
+
+  # The webhook only speeds things up (spec §4): it makes sure the auction's server
+  # is running, so a bid it was waiting on is asked about, and nudges HoldKeeper.
+  defp hurry(%{"data" => %{"object" => %{"metadata" => %{} = metadata}}}) do
+    with auction_id when is_binary(auction_id) <- metadata[Payments.Stripe.auction_key()] do
+      _ = Auctions.ensure_started(auction_id)
+    end
+
+    HoldKeeper.nudge()
+  end
+
+  defp hurry(_event), do: :ok
 
   # -- sign-in ---------------------------------------------------------------
 

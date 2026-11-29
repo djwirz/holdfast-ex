@@ -14,8 +14,24 @@ config :holdfast_ex, HoldfastEx.Repo,
 config :holdfast_ex,
   # How long a bid's caller is held before it gets `pending` (spec §4).
   bid_deadline_ms: 2_000,
+  # Overridden by FAKE_PAYMENTS_URL or STRIPE_SECRET_KEY (runtime.exs).
+  payments: HoldfastEx.Payments.Memory,
+  # This node's share of the provider's limit (ADR 0008). Stripe's sandbox allows
+  # about 25 requests a second; the margin is 5 and there is one node. At most
+  # burst + rate go in any second. Part is kept for cancels, captures and lists.
+  stripe_gate: [
+    rate: 20,
+    burst: 5,
+    max_in_flight: 8,
+    reserve_tokens: 2,
+    reserve_in_flight: 2,
+    recovery_ms: 10_000
+  ],
   # How often the sweep looks for unfinished auctions without a server (ADR 0014).
   sweep_interval_ms: 5_000,
+  # How often HoldKeeper compares the provider's holds with the log, and how soon
+  # after something changes (ADRs 0006, 0017).
+  hold_keeper: [interval_ms: 5_000, nudge_ms: 500],
   # How long a finished auction's server waits before it stops.
   idle_timeout_ms: 60_000,
   http_port: 3000,

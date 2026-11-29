@@ -250,10 +250,25 @@ defmodule HoldfastEx.EventStore do
     )
   """
 
+  # Closed with a winner who hasn't been captured.
+  @capture_due """
+  SELECT c.auction_id FROM auction_events c
+  WHERE c.type = 'auction_closed' AND c.data ->> 'winner_bid_id' IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM auction_events e
+      WHERE e.auction_id = c.auction_id AND e.type = 'capture_succeeded'
+    )
+  """
+
+  @spec capture_due_ids() :: [Ecto.UUID.t()]
+  def capture_due_ids, do: ids(@capture_due)
+
   @doc "The auctions that need a running server."
   @spec unfinished_ids() :: [Ecto.UUID.t()]
-  def unfinished_ids do
-    %{rows: rows} = Repo.query!(@unfinished)
+  def unfinished_ids, do: ids(@unfinished)
+
+  defp ids(query) do
+    %{rows: rows} = Repo.query!(query)
     Enum.map(rows, fn [id] -> Ecto.UUID.load!(id) end)
   end
 end

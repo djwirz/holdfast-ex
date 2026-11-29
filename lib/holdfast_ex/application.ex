@@ -4,20 +4,27 @@ defmodule HoldfastEx.Application do
 
   @impl true
   def start(_type, _args) do
+    :ok = HoldfastEx.Payments.check_config!()
+
     children =
       [
         HoldfastEx.Repo,
         {Phoenix.PubSub, name: HoldfastEx.PubSub},
         {Registry, keys: :unique, name: HoldfastEx.Registry},
+        # Every call to a payment provider takes its turn here (ADR 0008).
+        {HoldfastEx.StripeGate,
+         [name: HoldfastEx.StripeGate] ++ Application.fetch_env!(:holdfast_ex, :stripe_gate)},
         {Task.Supervisor, name: HoldfastEx.TaskSupervisor},
-        # The only payment adapter until slice 4.
+        # Started whatever the adapter: it does nothing unless it is the one.
         HoldfastEx.Payments.Memory,
         HoldfastEx.Snapshots,
         HoldfastEx.RateLimit,
         {DynamicSupervisor, name: HoldfastEx.AuctionSupervisors},
         {HoldfastEx.Sweep,
          name: HoldfastEx.Sweep,
-         interval_ms: Application.fetch_env!(:holdfast_ex, :sweep_interval_ms)}
+         interval_ms: Application.fetch_env!(:holdfast_ex, :sweep_interval_ms)},
+        {HoldfastEx.HoldKeeper,
+         [name: HoldfastEx.HoldKeeper] ++ Application.fetch_env!(:holdfast_ex, :hold_keeper)}
       ] ++ web(Application.fetch_env!(:holdfast_ex, :http_port))
 
     # Each child leans on the ones before it: if one is restarted, so are the

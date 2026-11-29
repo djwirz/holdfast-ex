@@ -16,7 +16,7 @@ defmodule HoldfastEx.AuctionServer do
     * `:name` - registered under the auction id by default; `nil` for none
     * `:now` - the node's clock, `(-> DateTime.t())`
     * `:alias` - a bidder's public name, `(auction_id, user_id -> String.t())`
-    * `:payments` - a `HoldfastEx.Payments` module
+    * `:payments` - a `HoldfastEx.Payments` module, by default the configured one
     * `:retry_ms` - the first wait before asking the provider again
     * `:idle_timeout_ms` - how long a finished auction's server stays
   """
@@ -27,6 +27,7 @@ defmodule HoldfastEx.AuctionServer do
   alias HoldfastEx.Auctions
   alias HoldfastEx.Event
   alias HoldfastEx.EventStore
+  alias HoldfastEx.HoldKeeper
   alias HoldfastEx.PublicView
   alias HoldfastEx.Snapshots
   alias HoldfastEx.Web.SSE
@@ -53,7 +54,7 @@ defmodule HoldfastEx.AuctionServer do
       view: PublicView.new(Keyword.fetch!(opts, :auction_id)),
       now: Keyword.get(opts, :now, &DateTime.utc_now/0),
       alias: Keyword.get(opts, :alias, &HoldfastEx.Alias.of/2),
-      payments: Keyword.get(opts, :payments, HoldfastEx.Payments.Memory),
+      payments: Keyword.get_lazy(opts, :payments, &HoldfastEx.Payments.adapter/0),
       retry_ms: Keyword.get(opts, :retry_ms, 100),
       idle_timeout_ms:
         Keyword.get(opts, :idle_timeout_ms, Application.get_env(:holdfast_ex, :idle_timeout_ms)),
@@ -102,6 +103,18 @@ defmodule HoldfastEx.AuctionServer do
   # replay, which is ahead of it in the queue.
   @impl true
   def handle_call(:view, _from, state), do: reply(state, state.view)
+
+  # What happened to a hold at the provider. Only this process appends it
+  # (invariant 6).
+  def handle_call({:record, command}, _from, state) do
+    with {:ok, events} <- Auction.decide(state.core, command, state.now.()),
+         {:ok, state} <- commit(state, events) do
+      reply(state, :ok)
+    else
+      {:error, :conflict} -> {:stop, :conflict, state}
+      {:error, reason} -> reply(state, {:error, reason})
+    end
+  end
 
   def handle_call({:place_bid, params, deadline_ms}, from, state) do
     step(state, :bid_received, params.bid_id)
@@ -229,7 +242,13 @@ defmodule HoldfastEx.AuctionServer do
   # Under a Task.Supervisor and not linked: we never block on the provider, and a
   # crash there reaches us as a message, not as our own death.
   defp authorize(state, bid_id, bid, attempt) do
-    request = %{auction_id: state.id, bid_id: bid_id, user_id: bid.user_id, amount: bid.amount}
+    request = %{
+      auction_id: state.id,
+      bid_id: bid_id,
+      user_id: bid.user_id,
+      amount: bid.amount,
+      placed_at: bid.placed_at
+    }
 
     task =
       Task.Supervisor.async_nolink(HoldfastEx.TaskSupervisor, state.payments, :authorize, [
@@ -282,9 +301,15 @@ defmodule HoldfastEx.AuctionServer do
 
     with {:ok, stamped} <- EventStore.append(state.id, next_seq, events, guard(state, events)) do
       core = Enum.reduce(stamped, state.core, &Auction.apply(&2, &1))
-      {:ok, show(%{state | core: core}, stamped)}
+      state = show(%{state | core: core}, stamped)
+      if Enum.any?(stamped, &changes_holds?/1), do: HoldKeeper.nudge()
+      {:ok, state}
     end
   end
+
+  # A hold may have stopped mattering, or the winner may be due its capture.
+  defp changes_holds?(%{data: %type{}}),
+    do: type in [Event.BidAccepted, Event.BidRejected, Event.BidLost, Event.AuctionClosed]
 
   # Readers hear of it only now, and callers after them. A lost message is read
   # back from the log (ADR 0013).
