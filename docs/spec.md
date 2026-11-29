@@ -40,7 +40,7 @@ It shows Elixir and OTP used for what they're for: processes as the unit of cons
 - **Proxy bidding, seller payouts, 3-D Secure challenges at bid time, multi-currency.**
 - **Auctions longer than a day.** Card holds are short-lived, and creation refuses anything over a day.
 - **Sharding and multi-region.** v1 is designed for a few nodes, not many.
-- **Real sign-in in v1.** Dev sign-in as in the contract. Deployed access is an open question (decisions log, Q-D1).
+- **Accounts of our own.** No passwords. Local runs and tests use the contract's dev sign-in; the deployed demo uses GitHub sign-in to bid, and watching needs none (ADR 0020).
 
 ## 3. Appetite
 
@@ -156,6 +156,7 @@ The HTTP and SSE contract is Holdfast's, kept stable so Holdfast's page and k6 s
 | Route | Answers |
 |---|---|
 | `POST /api/auth/dev` `{ login }` (only with dev sign-in enabled) | `204` and the `holdfast_session` cookie; `400` unless `login` is 1 to 39 of `A-Z a-z 0-9 -`; `429` rate limited |
+| `GET /api/auth/github` and its callback (only with GitHub sign-in configured; slice 6) | a redirect to GitHub, then back with the `holdfast_session` cookie |
 | `POST /api/auth/logout` | `204` |
 | `GET /api/config` | `{ githubSignIn, devSignIn, cardRequired, stripePublishableKey }` |
 | `GET /api/me` | `{ user: { login }, hasCard, cardRequired }`, or `401` signed out |
@@ -272,7 +273,7 @@ And the design rule they rest on, tested directly:
 
 ## 9. Security
 - Secrets (Stripe keys, webhook secret, session secret, alias key) live in the host's secret store, never in the repo, logs or PR text.
-- At startup, production refuses: non-`sk_test_` keys, a non-`https` app origin, and dev sign-in unless deployed access says otherwise (decisions log, Q-D1).
+- At startup, production refuses: non-`sk_test_` keys, a non-`https` app origin, and dev sign-in. Production signs bidders in with GitHub, reading only the public profile (ADR 0020).
 - Sessions: `HttpOnly`, `Secure`, `SameSite=Lax` cookies with 32 random bytes; only their SHA-256 is stored. Origin check on state-changing requests, against the configured app origin and not the request's `Host`; the signed Stripe webhook is exempt.
 - Request bodies are validated, and amounts are integers in a sane range. Bids are rate-limited per user, sign-in per IP. Both limits are configuration: a load run signs every bidder in from one address, so it raises them and records the values.
 - Webhook signatures are verified on the raw body.
