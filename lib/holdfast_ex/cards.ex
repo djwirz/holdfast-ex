@@ -9,18 +9,20 @@ defmodule HoldfastEx.Cards do
   alias HoldfastEx.Accounts
   alias HoldfastEx.Payments.Stripe.Client
 
+  require Logger
+
   @spec start_setup(String.t()) :: {:ok, client_secret :: String.t()} | {:error, :unavailable}
   def start_setup(user_id) do
     with {:ok, customer} <- customer(user_id) do
       form = [
         {"customer", customer},
         {"usage", "off_session"},
-        {"payment_method_types[]", "card"}
+        {"allowed_payment_method_types[]", "card"}
       ]
 
       case Client.request(:card, :post, "/setup_intents", form: form) do
         {:ok, %{status: 200, body: %{"client_secret" => secret}}} -> {:ok, secret}
-        _ -> {:error, :unavailable}
+        other -> unavailable("setup_intents", other)
       end
     end
   end
@@ -42,8 +44,8 @@ defmodule HoldfastEx.Cards do
         :ok = Accounts.put_customer_id(user_id, customer)
         {:ok, customer}
 
-      _ ->
-        {:error, :unavailable}
+      other ->
+        unavailable("customers", other)
     end
   end
 
@@ -71,8 +73,24 @@ defmodule HoldfastEx.Cards do
       {:ok, %{status: status}} when status in [200, 404] ->
         :refused
 
-      _ ->
-        {:error, :unavailable}
+      other ->
+        unavailable("setup_intents", other)
     end
+  end
+
+  # Why, for whoever runs the node. Never Stripe's message: it can quote a key.
+  defp unavailable(resource, answer) do
+    why =
+      case answer do
+        {:ok, %{status: status, body: body}} ->
+          error = Map.get(body, "error", %{})
+          "#{status} type=#{error["type"]} code=#{error["code"]} param=#{error["param"]}"
+
+        {:error, reason} ->
+          to_string(reason)
+      end
+
+    Logger.warning("card setup: #{resource} failed: #{why}")
+    {:error, :unavailable}
   end
 end

@@ -52,7 +52,8 @@ defmodule HoldfastEx.Payments.Stripe do
       {"currency", "usd"},
       {"customer", card.customer_id},
       {"payment_method", card.payment_method_id},
-      {"payment_method_types[]", "card"},
+      # Cards only. The older `payment_method_types` is refused at this version.
+      {"allowed_payment_method_types[]", "card"},
       {"capture_method", "manual"},
       {"confirm", true},
       # Nobody is there to pass a challenge: such a card is refused (spec §2).
@@ -108,7 +109,9 @@ defmodule HoldfastEx.Payments.Stripe do
   # Our mistake or our configuration. The message is left out: it can quote a key.
   defp authorized(%{status: status, body: body}, _card, _request) do
     error = Map.get(body, "error", %{})
-    raise "stripe: unexpected #{status} type=#{error["type"]} code=#{error["code"]}"
+
+    raise "stripe: unexpected #{status} type=#{error["type"]} code=#{error["code"]} " <>
+            "param=#{error["param"]}"
   end
 
   defp held(%{"status" => "requires_capture", "id" => id, "amount_capturable" => capturable}),

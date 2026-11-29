@@ -31,6 +31,8 @@ The adapter tests against Holdfast's shared fake are opt-in (`fnm exec --using 2
 scripts/stripe-live.sh
 ```
 
+It takes `STRIPE_SECRET_KEY` from the environment or from a `.env.local` file (git ignores it), and otherwise asks.
+
 CI also runs `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict`, `mix dialyzer` and gitleaks. `PROPERTY_RUNS=20000 mix test` runs the property tests longer.
 
 ## Run it

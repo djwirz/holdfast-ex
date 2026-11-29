@@ -91,6 +91,7 @@ defmodule HoldfastEx.Payments.StripeTest do
              "currency" => "usd",
              "customer" => "cus_1",
              "payment_method" => "pm_1",
+             "allowed_payment_method_types[]" => "card",
              "capture_method" => "manual",
              "confirm" => "true",
              "off_session" => "true",
@@ -98,6 +99,8 @@ defmodule HoldfastEx.Payments.StripeTest do
              "metadata[holdfast_ex_auction_id]" => "a-1"
            } = form
 
+    # Refused by Stripe at the pinned version; the real suite found it.
+    refute Map.has_key?(form, "payment_method_types[]")
     assert Plug.Conn.get_req_header(conn, "idempotency-key") == ["b-1"]
     assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer sk_test_stubbed"]
     assert [_version] = Plug.Conn.get_req_header(conn, "stripe-version")
