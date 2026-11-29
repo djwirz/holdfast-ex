@@ -52,7 +52,7 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q38 | Stripe refusals that aren't declines | `no_payment_method`, `amount_too_small`, `amount_too_large` and `resource_missing` reject the bid. Any other unexpected answer is a bug and raises, and the bid stays pending | A retry would repeat them for ever | planner | |
 | Q39 | Recording failed captures | `capture_failed` when the reason changes; retries wait from 1 second, doubling to 5 minutes | An outage mustn't grow the log without end | planner | 0017 |
 | Q40 | The new routes' answers (spec §6) | Card routes `404` without real Stripe, limited per user like bids; the webhook `404` without a secret | Each card call is a Stripe call | planner | |
-| Q-V1 (slice 4) | Versions first used in slice 4 | Req 0.7.5 (Finch 0.25.0; 0.8 was a release candidate), Stripe API `2026-11-18.endive`, Node 26 for the fake, checked 2026-11-29. The rest of Q-V1 stays open | Current releases | planner | |
+| Q-V1 (slice 4) | Versions first used in slice 4 | Req 0.7.5 (Finch 0.25.0; 0.8 was a release candidate), Stripe API `2026-11-18.endive`, Node 26 for the fake, checked 2026-11-29. At that API version intents take `allowed_payment_method_types`, not `payment_method_types`; the real suite passed on 2026-11-29. The rest of Q-V1 stays open | Current releases | planner | |
 
 ## Still open
 | # | Question | Leaning | Who answers | By |
