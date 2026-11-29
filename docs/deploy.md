@@ -1,0 +1,91 @@
+# Deploying the demo
+
+One node and Postgres on Railway (ADR 0021), traces and metrics to Grafana Cloud (ADR 0022), Stripe test mode only. The steps that need an account or a secret are done by a person. Secrets go into Railway's variables or your git-ignored `.env.local`, never into the repo, chat, logs or PR text.
+
+## Before anything is deployed: the budget
+Railway's usage limits are **per workspace**, so everything in the workspace counts against one limit, and reaching it stops all of it. Decide the workspace first, looking at what already runs there.
+
+1. In the workspace's **Usage** page, set a **hard limit** of $10 (the smallest) and an **email alert** below it. A different limit needs a new ADR.
+2. Nothing is deployed until both exist.
+
+## Accounts, once
+**Grafana Cloud** (free, no card):
+1. Create a stack. On its **OpenTelemetry** tile, note the OTLP endpoint and create a token. The tile gives the header as `Authorization=Basic%20…`. Here it is written with a plain space: `Authorization=Basic …`.
+2. For the alert rules, create a service account with the **Editor** role and a token for it. With `GRAFANA_URL`, `GRAFANA_TOKEN` and `ALERT_EMAIL` in the environment:
+
+```bash
+mix run --no-start scripts/alerts.exs
+```
+
+**Railway:**
+1. New project, **Deploy from GitHub repo**, this repository. Add **Postgres**. The first build deploys nothing usable until the variables below are set.
+2. On the app service, under **Networking**, generate a domain. `https://<domain>` is `APP_ORIGIN`.
+
+**GitHub OAuth app** (GitHub → Settings → Developer settings → OAuth Apps):
+- Homepage URL: `https://<domain>`.
+- Authorization callback URL: `https://<domain>/api/auth/github/callback`. Leave wildcard matching and device flow off.
+
+**Stripe webhook** (test mode, Developers → Webhooks):
+- URL: `https://<domain>/api/stripe/webhook`.
+- Events: `payment_intent.amount_capturable_updated`, `payment_intent.canceled`, `payment_intent.succeeded`, `payment_intent.payment_failed`.
+- Its signing secret is `STRIPE_WEBHOOK_SECRET`.
+
+## The app service
+**Settings:**
+
+| Setting | Value |
+|---|---|
+| Source branch | `main`, with **Wait for CI** on |
+| Pre-deploy command | `/app/bin/holdfast_ex eval "HoldfastEx.Release.migrate()"` |
+| Healthcheck path | `/healthz` |
+
+Railway builds the `Dockerfile` by itself. These settings are set by hand and listed here: Railway has deprecated its `railway.json` file.
+
+**Variables:**
+
+| Variable | Value |
+|---|---|
+| `APP_ORIGIN` | `https://<domain>`, no trailing slash |
+| `DATABASE_URL` | a reference to the Postgres service's `DATABASE_URL` (the private one) |
+| `ALIAS_KEY` | 32 characters or more, e.g. `openssl rand -base64 48`. Changing it renames every bidder |
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | `sk_test_…` and `pk_test_…`; anything else is refused |
+| `STRIPE_WEBHOOK_SECRET` | from the webhook above |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | from the OAuth app |
+| `CLIENT_IP_HEADER` | `x-real-ip`: Railway's proxy puts the caller's address there |
+| `DEMO_AUCTIONS` | `1`: keeps a demo auction open |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | from Grafana |
+| `DEPLOYMENT_ENVIRONMENT` | `production` |
+| `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `10`: time to finish requests when replaced |
+
+Railway sets `PORT`. The image sets the rest. A production node refuses to start with dev sign-in, a non-`https` origin, anything but Stripe test keys, no GitHub app, or a short alias key.
+
+## After the first deploy
+1. In the GitHub repository, set the Actions **variable** `SMOKE_URL` to `https://<domain>`. The smoke workflow then runs after each successful deploy. Run it by hand too:
+
+```bash
+scripts/smoke.sh https://<domain>
+```
+
+2. Hold one event stream past Railway's fifteen-minute limit on a request. It should end, and a browser's `EventSource` then reconnects and resumes with `Last-Event-ID`:
+
+```bash
+STREAM_SECONDS=960 scripts/smoke.sh https://<domain>
+```
+
+3. By hand, in a browser: sign in with GitHub, save the test card `4242 4242 4242 4242`, bid, and outbid yourself from a second account or let the auction end. In the Stripe dashboard (test mode) check one hold per bid, the outbid one canceled, the winner's captured, and the webhook's deliveries answered `200`.
+4. If Hobby offers them, turn on daily backups on the Postgres volume.
+
+## Operating it
+- **Logs:** Railway → the app service → the deploy → Logs. One JSON object a line.
+- **Alerts:** [runbook.md](runbook.md).
+- **Migrations** run before each deploy. If one fails the deploy stops and the previous one keeps serving.
+- **Roll back:** Railway → Deployments → an earlier one → Redeploy. A migration isn't undone, so migrations should keep the previous code working.
+- **A redeploy** runs the old and new node together for a moment, unclustered. The sequence constraint is what makes that safe (ADR 0005).
+- **Over budget:** the email arrives first. At the hard limit Railway stops the services.
+
+## Trying the image locally
+Builds it, starts it as production would against a throwaway Postgres, and smoke-tests it. Nothing leaves the machine:
+
+```bash
+scripts/image-smoke.sh
+```

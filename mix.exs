@@ -10,7 +10,8 @@ defmodule HoldfastEx.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
       aliases: aliases(),
-      dialyzer: dialyzer()
+      dialyzer: dialyzer(),
+      releases: releases()
     ]
   end
 
@@ -52,6 +53,17 @@ defmodule HoldfastEx.MixProject do
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+    ]
+  end
+
+  # The exporter starts before the SDK that uses it, and the SDK is `temporary` so
+  # that its failing doesn't take the node with it.
+  defp releases do
+    [
+      holdfast_ex: [
+        include_executables_for: [:unix],
+        applications: [opentelemetry_exporter: :permanent, opentelemetry: :temporary]
+      ]
     ]
   end
 

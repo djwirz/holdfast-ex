@@ -18,15 +18,13 @@ defmodule Mix.Tasks.Holdfast.Seed do
   def run(args) do
     {options, [], []} = OptionParser.parse(args, strict: @switches)
     Mix.Task.run("app.config")
-    now = DateTime.utc_now()
 
-    params = %{
-      title: Keyword.get(options, :title, "A synthetic lamp"),
-      starts_at: now,
-      ends_at: DateTime.add(now, Keyword.get(options, :ends_in, 300), :second),
-      starting_price: 1_000,
-      min_increment: 100
-    }
+    params =
+      Auctions.synthetic(
+        DateTime.utc_now(),
+        Keyword.get(options, :ends_in, 300),
+        Keyword.get(options, :title, "A synthetic lamp")
+      )
 
     {:ok, result, _} =
       Ecto.Migrator.with_repo(HoldfastEx.Repo, fn _ -> Auctions.record(params) end)

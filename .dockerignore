@@ -1,0 +1,9 @@
+# Only what the image builds from. No local env files, keys or build output.
+**
+!mix.exs
+!mix.lock
+!config/config.exs
+!config/runtime.exs
+!lib
+!priv/repo
+!scripts/fetch-page.sh

@@ -222,6 +222,20 @@ defmodule HoldfastEx.EventStore do
     end)
   end
 
+  @doc "Whether an auction of that title ends later than `seconds` from now."
+  @spec open_beyond?(String.t(), non_neg_integer()) :: boolean()
+  def open_beyond?(title, seconds) do
+    %{rows: [[open?]]} =
+      Repo.query!(
+        "SELECT EXISTS (SELECT 1 FROM auction_events c WHERE c.type = 'auction_created' " <>
+          "AND c.data ->> 'title' = $1 " <>
+          "AND (c.data ->> 'ends_at')::timestamptz > now() + make_interval(secs => $2))",
+        [title, seconds / 1]
+      )
+
+    open?
+  end
+
   @spec exists?(Ecto.UUID.t()) :: boolean()
   def exists?(auction_id) do
     %{rows: [[exists]]} =

@@ -68,6 +68,11 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q-V1 (slice 6, telemetry) | Versions first used for traces and metrics | opentelemetry_api 1.5.1, opentelemetry 1.7.0, opentelemetry_exporter 1.11.0, opentelemetry_experimental and its API 0.6.0 (metrics are experimental in Erlang), checked 2026-11-29. The rest of Q-V1 stays open | Current releases | planner | 0022 |
 | Q45 | Where traces and metrics go, and how metrics are made | Grafana Cloud Free over OTLP; the experimental metrics SDK; spans by hand, no instrumentation libraries | The least running machinery that gives a trace picture and email alerts at no cost | Dan, 2026-11-29 (approved the slice plan) | 0022 |
 | Q46 | When an alert fires | A hold unwanted for 3 minutes (or no metrics), the holds' list unread for 3 minutes, 5 capture failures in a row, a cancel or capture queued over 5 seconds for 2 minutes | Normal passes cancel within seconds, so minutes mean something is stuck. Revisit after the drills | planner | |
+| Q47 | How the deployed demo stays non-empty | The app keeps one demo auction open, off unless `DEMO_AUCTIONS=1`: an hour long, the next opened with ten minutes left | Auctions last a day at most, and a visitor needs one to bid on | Dan, 2026-11-29 | |
+| Q48 | Whose address the sign-in limit counts behind a proxy | The header named by `CLIENT_IP_HEADER` (`x-real-ip` on Railway), only when named | Otherwise every visitor shares the proxy's limit, or any caller forges a fresh one | planner | |
+| Q49 | Where the host's settings live | Set by hand and listed in `docs/deploy.md`. No config file | Railway deprecated `railway.json`, and its replacement needs a Node toolchain for one service | planner | |
+| Q50 | README shape | The section order of Holdfast's README, since they will be read side by side. GIF and storm chart in slice 7 | Dan's request; presentation only, no comparing claims | Dan, 2026-11-29 | |
+| Q-V1 (slice 6, deploy) | Image bases | `hexpm/elixir:1.20.5-erlang-29.1.3-debian-trixie-20261123-slim`, `debian:trixie-20261123-slim`, `node:26-trixie-slim`, GitHub REST `2026-03-10`, checked 2026-11-29. No new hex packages. The rest of Q-V1 stays open | Current releases | planner | |
 
 ## Still open
 | # | Question | Leaning | Who answers | By |
@@ -75,4 +80,5 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q-D2 | Does Railway's private network resolve several replicas cleanly for clustering? | Unverified. Time-box a spike before a two-node deploy | planner, spike | stretch |
 | Q-R1 | Stretch order: soft close, LiveView page, two-node deploy | Soft close first (smallest), then LiveView | Dan | after slice 7 |
 | Q-V1 | Current Elixir, OTP, Bandit, Plug, Ecto, Postgrex, `phoenix_pubsub`, StreamData, Req, OpenTelemetry and libcluster versions and APIs | Check at the slice that first uses each one. Never from the handoff or this repo's docs | planner | each slice |
+| Q-D4 | Which Railway workspace, and so which limit: the limit covers a whole workspace, and another project already runs in Dan's | Read that project's usage first. Anything but ADR 0021's $10 needs a new ADR | Dan | before the first deploy |
 | Q-S2 | Webhook delivery from Stripe itself. Signatures are tested with our own fixtures only; the Stripe CLI isn't installed | Check against the deployed endpoint | planner | slice 6 |

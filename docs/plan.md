@@ -122,6 +122,7 @@ One pull request per slice, after the spec (PR #1). Each slice starts in plan mo
 - **What it builds:**
   - The README GIF: two bidders, real test mode, and a node killed mid-storm in the local run.
   - The trace picture and the storm chart.
+  - The README in the section order of Holdfast's, since the two will be read side by side (Dan, 2026-11-29): GIF, live demo, status, correct under load, one bid traced, local development. Same shape only, with no comparing claims.
   - Case-study notes, including how AI was used and where it was wrong.
 
 ## Stretch, in Dan's order (to be set)

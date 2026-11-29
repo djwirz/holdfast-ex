@@ -44,6 +44,14 @@ config :holdfast_ex,
   secure_cookies: true,
   # Refused in production (spec §9, Q-D1).
   dev_sign_in: config_env() != :prod,
+  # A production node checks its settings before it starts (HoldfastEx.Production).
+  production: config_env() == :prod,
+  # Which address to listen on. Production listens on all (runtime.exs).
+  http_ip: :loopback,
+  # The header the host's proxy puts the caller's address in, if there is one.
+  client_ip_header: nil,
+  # Keeps a demo auction open, when an interval is set (runtime.exs).
+  demo_keeper: [interval_ms: nil, seconds: 3_600, spare_seconds: 600],
   # A placeholder. Production must set its own (runtime.exs).
   alias_key: "local-development-only-not-a-secret",
   # {requests, per milliseconds}: bids per user, sign-ins per address.

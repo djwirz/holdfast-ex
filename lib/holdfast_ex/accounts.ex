@@ -19,10 +19,30 @@ defmodule HoldfastEx.Accounts do
     %{rows: [[user_id]]} =
       Repo.query!(
         "INSERT INTO users (login, dev) VALUES ($1, true) " <>
-          "ON CONFLICT (dev, login) DO UPDATE SET login = EXCLUDED.login RETURNING id",
+          "ON CONFLICT (login) WHERE dev DO UPDATE SET login = EXCLUDED.login RETURNING id",
         [login]
       )
 
+    new_session(user_id)
+  end
+
+  @doc """
+  Signs a GitHub user in by GitHub's id, keeping their login current, and returns
+  the cookie value.
+  """
+  @spec github_sign_in(%{id: pos_integer(), login: String.t()}) :: String.t()
+  def github_sign_in(%{id: github_id, login: login}) do
+    %{rows: [[user_id]]} =
+      Repo.query!(
+        "INSERT INTO users (login, dev, github_id) VALUES ($1, false, $2) " <>
+          "ON CONFLICT (github_id) DO UPDATE SET login = EXCLUDED.login RETURNING id",
+        [login, github_id]
+      )
+
+    new_session(user_id)
+  end
+
+  defp new_session(user_id) do
     token = :crypto.strong_rand_bytes(32)
 
     %{num_rows: 1} =

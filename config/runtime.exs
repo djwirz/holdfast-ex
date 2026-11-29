@@ -87,10 +87,17 @@ if config_env() != :test do
   # headers (which carry the token) from the standard OTEL_EXPORTER_OTLP_*
   # variables, so no secret is written into config.
   if env.("OTEL_EXPORTER_OTLP_ENDPOINT") do
+    # The node's name, or for a release without distribution the machine's.
+    instance =
+      case node() do
+        :nonode@nohost -> :inet.gethostname() |> elem(1) |> List.to_string()
+        name -> Atom.to_string(name)
+      end
+
     config :opentelemetry,
       traces_exporter: :otlp,
       resource: [
-        service: [name: "holdfast-ex", instance: [id: Atom.to_string(node())]],
+        service: [name: "holdfast-ex", instance: [id: instance]],
         deployment: [environment: env.("DEPLOYMENT_ENVIRONMENT") || "local"]
       ]
 
@@ -100,9 +107,27 @@ if config_env() != :test do
       readers: [%{module: :otel_metric_reader, config: metrics}]
   end
 
+  # GitHub sign-in (ADR 0020), offered only with both.
+  if id = env.("GITHUB_CLIENT_ID"), do: config(:holdfast_ex, github_client_id: id)
+
+  if secret = env.("GITHUB_CLIENT_SECRET"),
+    do: config(:holdfast_ex, github_client_secret: secret)
+
+  if header = env.("CLIENT_IP_HEADER"),
+    do: config(:holdfast_ex, client_ip_header: String.downcase(header))
+
+  if env.("DEMO_AUCTIONS") == "1" do
+    config :holdfast_ex, demo_keeper: [interval_ms: 60_000, seconds: 3_600, spare_seconds: 600]
+  end
+
   if config_env() == :prod do
     config :holdfast_ex,
       alias_key: System.fetch_env!("ALIAS_KEY"),
-      app_origin: System.fetch_env!("APP_ORIGIN")
+      app_origin: System.fetch_env!("APP_ORIGIN"),
+      http_ip: {0, 0, 0, 0}
+
+    config :holdfast_ex, HoldfastEx.Repo,
+      url: System.fetch_env!("DATABASE_URL"),
+      pool_size: String.to_integer(env.("POOL_SIZE") || "10")
   end
 end

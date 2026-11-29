@@ -17,6 +17,7 @@ defmodule HoldfastEx.Web.Router do
   alias HoldfastEx.PublicView
   alias HoldfastEx.RateLimit
   alias HoldfastEx.Trace
+  alias HoldfastEx.Web.GitHub
   alias HoldfastEx.Web.Page
   alias HoldfastEx.Web.SSE
   alias HoldfastEx.Web.StripeSignature
@@ -41,7 +42,7 @@ defmodule HoldfastEx.Web.Router do
     card_required = card_required?()
 
     json(conn, 200, %{
-      githubSignIn: false,
+      githubSignIn: GitHub.configured?(),
       devSignIn: env(:dev_sign_in),
       cardRequired: card_required,
       stripePublishableKey: if(card_required, do: env(:stripe_publishable_key))
@@ -53,7 +54,7 @@ defmodule HoldfastEx.Web.Router do
       not env(:dev_sign_in) ->
         not_found(conn)
 
-      not RateLimit.allow?({:auth, conn.remote_ip}, env(:auth_rate_limit)) ->
+      not RateLimit.allow?({:auth, client(conn)}, env(:auth_rate_limit)) ->
         too_many(conn)
 
       true ->
@@ -62,6 +63,15 @@ defmodule HoldfastEx.Web.Router do
           {_other, conn} -> bad_login(conn)
         end
     end
+  end
+
+  # GitHub sign-in (ADR 0020). Both are page visits, so they redirect.
+  get "/api/auth/github" do
+    github_route(conn, &start_github/1)
+  end
+
+  get "/api/auth/github/callback" do
+    github_route(conn, &finish_github/1)
   end
 
   post "/api/auth/logout" do
@@ -160,6 +170,14 @@ defmodule HoldfastEx.Web.Router do
         _ -> error(conn, 404, "not_found", "no such bid")
       end
     end)
+  end
+
+  # For the host: it sends traffic to a new deploy only once this answers.
+  get "/healthz" do
+    case HoldfastEx.Repo.query("SELECT 1") do
+      {:ok, _} -> send_resp(conn, 200, "ok")
+      {:error, _} -> unavailable(conn)
+    end
   end
 
   # Page routes such as /auctions/:id belong to the page. Anything under /api
@@ -296,6 +314,88 @@ defmodule HoldfastEx.Web.Router do
   defp hurry(_event), do: :ok
 
   # -- sign-in ---------------------------------------------------------------
+
+  # The state and the PKCE verifier wait in a cookie for GitHub to send the
+  # browser back. `__Host-` stops any other site on the domain from setting it.
+  @oauth_cookie "__Host-holdfast_oauth"
+  @oauth_seconds 600
+
+  defp github_route(conn, fun) do
+    cond do
+      not GitHub.configured?() -> not_found(conn)
+      not RateLimit.allow?({:auth, client(conn)}, env(:auth_rate_limit)) -> too_many(conn)
+      true -> fun.(conn)
+    end
+  end
+
+  defp start_github(conn) do
+    state = random()
+    verifier = random()
+
+    conn
+    |> put_resp_cookie(@oauth_cookie, state <> "." <> verifier, oauth_cookie_options())
+    |> redirect(GitHub.authorize_url(state, verifier, callback_url()))
+  end
+
+  defp finish_github(conn) do
+    conn = conn |> fetch_cookies() |> fetch_query_params()
+    waiting = conn.req_cookies[@oauth_cookie]
+    conn = delete_resp_cookie(conn, @oauth_cookie, oauth_cookie_options())
+
+    with [state, verifier] <- String.split(waiting || "", ".", parts: 2),
+         %{"state" => returned} when is_binary(returned) <- conn.query_params,
+         true <- Plug.Crypto.secure_compare(state, returned) do
+      identify(conn, conn.query_params, verifier)
+    else
+      _ -> error(conn, 400, "bad_request", "that sign-in expired, start again from the page")
+    end
+  end
+
+  defp identify(conn, %{"code" => code}, verifier) when is_binary(code) do
+    case GitHub.identify(code, verifier, callback_url()) do
+      {:ok, user} ->
+        options = [max_age: Accounts.session_seconds()] ++ cookie_options()
+
+        conn
+        |> put_resp_cookie(@cookie, Accounts.github_sign_in(user), options)
+        |> redirect("/")
+
+      :refused ->
+        error(conn, 400, "bad_request", "GitHub did not accept that sign-in, start again")
+
+      {:error, :unavailable} ->
+        unavailable(conn)
+    end
+  end
+
+  # The visitor said no, or GitHub did: back to the page, signed out.
+  defp identify(conn, _no_code, _verifier), do: redirect(conn, "/")
+
+  defp callback_url, do: env(:app_origin) <> "/api/auth/github/callback"
+
+  defp random, do: Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+  defp oauth_cookie_options,
+    do: [path: "/", http_only: true, same_site: "Lax", secure: true, max_age: @oauth_seconds]
+
+  defp redirect(conn, to) do
+    conn
+    |> put_resp_header("location", to)
+    |> put_resp_header("cache-control", "no-store")
+    |> send_resp(302, "")
+  end
+
+  # Whom a per-address limit counts. Behind the host's proxy every connection is
+  # the proxy's, so the header it sets is named by configuration, and believed
+  # only then.
+  defp client(conn) do
+    with name when is_binary(name) <- Application.get_env(:holdfast_ex, :client_ip_header),
+         [value] <- get_req_header(conn, name) do
+      value
+    else
+      _ -> conn.remote_ip
+    end
+  end
 
   defp sign_in(conn, login) do
     if Regex.match?(~r/\A[A-Za-z0-9-]{1,39}\z/, login) do
