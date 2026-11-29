@@ -94,6 +94,26 @@ defmodule HoldfastEx.EventStoreTest do
       assert DateTime.before?(at, ends_at)
     end
 
+    test "refuses a close before ends_at, writing nothing, and says the time (ADR 0018)" do
+      id = new_auction()
+      ends_at = DateTime.add(DateTime.utc_now(), 60, :second)
+      close = events([%Event.AuctionClosed{winner_bid_id: nil}])
+
+      assert {:error, {:before_end, now}} = EventStore.append(id, 2, close, not_before: ends_at)
+      assert DateTime.before?(now, ends_at)
+      assert length(EventStore.load(id)) == 1
+
+      past = DateTime.add(DateTime.utc_now(), -1, :second)
+      assert {:ok, [%{at: at}]} = EventStore.append(id, 2, close, not_before: past)
+      refute DateTime.before?(at, past)
+    end
+
+    test "can't be left off a close" do
+      assert_raise ArgumentError, fn ->
+        EventStore.append(new_auction(), 2, events([%Event.AuctionClosed{winner_bid_id: nil}]))
+      end
+    end
+
     test "can't be left off an accept" do
       assert_raise ArgumentError, fn ->
         EventStore.append(new_auction(), 2, events([accepted("b1")]))
@@ -107,7 +127,8 @@ defmodule HoldfastEx.EventStoreTest do
 
     log = fn data ->
       id = new_auction()
-      {:ok, _} = EventStore.append(id, 2, events(data))
+      # Written by hand, so the close guard is opened.
+      {:ok, _} = EventStore.append(id, 2, events(data), not_before: ~U[2000-01-01 00:00:00Z])
       id
     end
 
@@ -166,7 +187,9 @@ defmodule HoldfastEx.EventStoreTest do
               event
           end)
 
-        {:ok, _} = EventStore.append(id, 1, written, ends_at: ~U[2100-01-01 00:00:00Z])
+        # Guards wide open: the world's times are long past by the database's.
+        guards = [ends_at: ~U[2100-01-01 00:00:00Z], not_before: ~U[2000-01-01 00:00:00Z]]
+        {:ok, _} = EventStore.append(id, 1, written, guards)
         read = EventStore.load(id)
 
         assert Enum.map(read, & &1.data) == Enum.map(written, & &1.data)

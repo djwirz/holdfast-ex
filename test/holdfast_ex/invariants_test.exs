@@ -88,7 +88,7 @@ defmodule HoldfastEx.InvariantsTest do
     assert broken(log(changed)) == [2]
   end
 
-  test "3: accepted at ends_at, accepted after the close, or closed twice" do
+  test "3: accepted at ends_at, closed before it, accepted after the close, or closed twice" do
     at_end = [placed("b1", 500), held("b1", 500), {accepted("b1", 500), 61_000}]
     assert broken(log(at_end)) == [3]
 
@@ -101,6 +101,7 @@ defmodule HoldfastEx.InvariantsTest do
 
     assert broken(log(after_close)) == [3]
     assert broken(log([{closed(nil), 61_000}, {closed(nil), 62_000}])) == [3]
+    assert broken(log([{closed(nil), 60_999}])) == [3]
   end
 
   test "5: a key used twice, a second hold, a reused intent or a second outcome" do

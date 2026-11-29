@@ -1,5 +1,5 @@
 defmodule HoldfastEx.TimeTest do
-  @moduledoc "Bids around `ends_at`, wrong node clocks, and the close timer."
+  @moduledoc "Bids around `ends_at`, wrong node clocks, and the close timer (ADRs 0007, 0018)."
   use HoldfastEx.Test.DBCase, async: false
 
   @moduletag capture_log: true
@@ -52,6 +52,25 @@ defmodule HoldfastEx.TimeTest do
     assert {:ok, %{status: :rejected, reason: :ended}} =
              Auctions.place_bid(id, offer("ann", 500))
 
+    assert count(id, Event.AuctionClosed) == 0
+    assert_consistent(id)
+  end
+
+  test "a fast node clock can't close early: the database refuses until ends_at" do
+    id = open_auction(700, skewed(60_000))
+    pid = server(id)
+    ends_at = :sys.get_state(pid).core.auction.ends_at
+
+    # By this node's clock the auction ended long ago. The timer has fired.
+    send(pid, :close)
+    _ = :sys.get_state(pid)
+    assert count(id, Event.AuctionClosed) == 0
+
+    eventually(fn -> count(id, Event.AuctionClosed) == 1 end)
+    closed = Enum.find(EventStore.load(id), &is_struct(&1.data, Event.AuctionClosed))
+    refute DateTime.before?(closed.at, ends_at)
+    # Refused, not crashed: the same server closed it.
+    assert Auctions.whereis(id) == pid
     assert_consistent(id)
   end
 

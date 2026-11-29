@@ -53,6 +53,7 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q39 | Recording failed captures | `capture_failed` when the reason changes; retries wait from 1 second, doubling to 5 minutes | An outage mustn't grow the log without end | planner | 0017 |
 | Q40 | The new routes' answers (spec §6) | Card routes `404` without real Stripe, limited per user like bids; the webhook `404` without a secret | Each card call is a Stripe call | planner | |
 | Q-V1 (slice 4) | Versions first used in slice 4 | Req 0.7.5 (Finch 0.25.0; 0.8 was a release candidate), Stripe API `2026-11-18.endive`, Node 26 for the fake, checked 2026-11-29. At that API version intents take `allowed_payment_method_types`, not `payment_method_types`; the real suite passed on 2026-11-29. The rest of Q-V1 stays open | Current releases | planner | |
+| Q-T1 | The close wasn't guarded by database time, so a node with a fast clock could close an auction early | Guarded the same way as an accept: refused while the database's time is before `ends_at`, then retried | Nothing broke an invariant, but bidders in the last seconds lost out | Dan | 0018 |
 
 ## Still open
 | # | Question | Leaning | Who answers | By |
@@ -63,6 +64,6 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q-R1 | Stretch order: soft close, LiveView page, two-node deploy | Soft close first (smallest), then LiveView | Dan | after slice 7 |
 | Q-V1 | Current Elixir, OTP, Bandit, Plug, Ecto, Postgrex, `phoenix_pubsub`, StreamData, Req, OpenTelemetry and libcluster versions and APIs | Check at the slice that first uses each one. Never from the handoff or this repo's docs | planner | each slice |
 | Q-B1 | When the comparison method is written, and how its rate-limited condition works | In bid-storm, before slice 5 gives this system any load results | Dan | slice 5 |
-| Q-T1 | Accepts are guarded by database time, the close is not. A node with a fast clock refuses late bids early and can close an auction early. No invariant breaks, but a bidder in the last seconds loses out | Guard the close the same way (refused while the database's time is before `ends_at`), in a new ADR | Dan | slice 5 |
 | Q-S1 | A winner's capture that can never succeed (an expired hold, a revoked card, another provider's intent) is retried for ever. What ends it, and what does the auction show? | The slice 6 alert, then a runbook step. No automatic give-up | Dan | slice 6 |
 | Q-S2 | Webhook delivery from Stripe itself. Signatures are tested with our own fixtures only; the Stripe CLI isn't installed | Check against the deployed endpoint | planner | slice 6 |
+| Q-T2 | A node with a fast clock still rejects a bid, or loses an authorized one, as `ended` before `ends_at` by database time, while the auction stays open | Leave it, with clocks synchronized by the host, unless slice 5 measures skew that matters | Dan | slice 5 |

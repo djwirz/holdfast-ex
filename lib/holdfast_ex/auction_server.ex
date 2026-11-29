@@ -220,6 +220,12 @@ defmodule HoldfastEx.AuctionServer do
             step(state, :closed)
             noreply({:ok, state})
 
+          # Our clock is ahead of the database's, which is the one that counts
+          # (ADR 0018). Wait out what is left by its time.
+          {:error, {:before_end, database_now}} ->
+            schedule_close(state, database_now)
+            noreply({:ok, state})
+
           {:error, :conflict} ->
             {:stop, :conflict, state}
         end
@@ -325,11 +331,14 @@ defmodule HoldfastEx.AuctionServer do
     %{state | view: view}
   end
 
-  # Only an accept is refused by time: everything else must be appendable late.
+  # Only an accept (not at or after `ends_at`) and the close (not before it) are
+  # refused by time: everything else must be appendable at any time.
   defp guard(state, events) do
-    if Enum.any?(events, &match?(%{data: %Event.BidAccepted{}}, &1)),
-      do: [ends_at: state.core.auction.ends_at],
-      else: []
+    Enum.flat_map(events, fn
+      %{data: %Event.BidAccepted{}} -> [ends_at: state.core.auction.ends_at]
+      %{data: %Event.AuctionClosed{}} -> [not_before: state.core.auction.ends_at]
+      _any_time -> []
+    end)
   end
 
   # -- callers ---------------------------------------------------------------
@@ -361,14 +370,17 @@ defmodule HoldfastEx.AuctionServer do
 
   # -- helpers ---------------------------------------------------------------
 
-  defp schedule_close(%{core: %{closed: nil, auction: auction}} = state) do
+  # `now` is our clock's, or the database's after it refused an early close.
+  defp schedule_close(state, now \\ nil)
+
+  defp schedule_close(%{core: %{closed: nil, auction: auction}} = state, now) do
     # Rounded up, so the timer never fires a fraction early.
-    wait = div(DateTime.diff(auction.ends_at, state.now.(), :microsecond) + 999, 1_000)
+    wait = div(DateTime.diff(auction.ends_at, now || state.now.(), :microsecond) + 999, 1_000)
     _ = Process.send_after(self(), :close, wait |> max(0) |> min(@max_close_wait_ms))
     :ok
   end
 
-  defp schedule_close(_closed), do: :ok
+  defp schedule_close(_closed, _now), do: :ok
 
   defp reply(state, reply), do: {:reply, reply, state, idle(state)}
 
