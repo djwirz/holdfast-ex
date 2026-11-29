@@ -2,7 +2,7 @@
 
 Real-time auctions in Elixir/OTP where a bid counts only once a Stripe test-mode hold covers it. Each auction is one supervised process that rebuilds itself from an append-only event log, so a crash is a restart, not a repair. Holds that stop mattering follow from the state and are released by one loop, and Stripe's rate limit is part of the design.
 
-**Status:** slices 1 to 4 of 7 are built: the pure core with its property tests, the event log in Postgres, one supervised process per auction, the HTTP and SSE contract with Holdfast's page and storm running against it, and payments: Stripe test mode, the rate gate, and the loop that releases holds and captures winners. Nothing is deployed. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). Stripe test mode and synthetic data only.
+**Status:** slices 1 to 5 of 7 are built: the pure core with its property tests, the event log in Postgres, one supervised process per auction, the HTTP and SSE contract with Holdfast's page and storm running against it, and payments: Stripe test mode, the rate gate, and the loop that releases holds and captures winners, and two clustered nodes that survive one dying or the two being split. Nothing is deployed. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). Stripe test mode and synthetic data only.
 
 ## Development
 Elixir and OTP at the versions in [.tool-versions](.tool-versions), and Docker for Postgres.
@@ -66,8 +66,13 @@ FAKE_PAYMENTS_URL=http://localhost:4010 mix run --no-halt
 For Stripe test mode, export `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (see [.env.example](.env.example)) before `mix run --no-halt`. Anything but test keys is refused.
 
 ## Storm
-Holdfast's k6 storm, unchanged, against one node and the shared fake with latency, declines, lost responses and failing cancels, then the invariants over the auction's log and the fake's record. It starts its own node on port 3000 and fake on 4010, needs Docker, and is a correctness check, not a benchmark:
+Holdfast's k6 storm, unchanged, against two clustered nodes behind a small round-robin proxy and the shared fake with latency, declines, lost responses and failing cancels, then the invariants over the auction's log and the fake's record. It starts its nodes on ports 3001 and 3002, the proxy on 3000 and the fake on 4010, needs Docker, and is a correctness check, not a benchmark:
 
 ```bash
 scripts/storm.sh
 ```
+
+`CHAOS=kill` kills the node that owns the auction partway through, `CHAOS=split` cuts the two apart and heals them, and `NODES=1` runs one node. The two-node tests are `mix test --only cluster`.
+
+### Throughput under the sandbox limit
+Five two-node runs with the gate at Stripe's sandbox share (20 requests a second for the account, half to each node) and the fake taking 150 to 500 ms: one auction with thirty bidders had about four authorization holds placed a second, and accepted between eight and twelve bids over its twenty seconds. About three bids in ten were first answered `pending`. All of an auction's holds are placed by the node that owns it, so one busy auction gets only half the account's rate (decisions log, Q-G1). Not a comparison with anything.

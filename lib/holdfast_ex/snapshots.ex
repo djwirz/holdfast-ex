@@ -24,7 +24,7 @@ defmodule HoldfastEx.Snapshots do
   @spec publish(PublicView.t()) :: :ok
   def publish(%PublicView{} = view) do
     :ok = put(view)
-    Phoenix.PubSub.broadcast(HoldfastEx.PubSub, @topic, {__MODULE__, view})
+    :ok = Phoenix.PubSub.broadcast(HoldfastEx.PubSub, @topic, {__MODULE__, view})
   end
 
   @doc "Keeps a view on this node, unless it has a later one."
@@ -32,12 +32,14 @@ defmodule HoldfastEx.Snapshots do
   def put(%PublicView{id: id, version: version} = view) do
     row = {id, version, view}
 
-    if not :ets.insert_new(__MODULE__, row) do
-      # Compare and replace in one step: other processes write this table too.
-      older = [{{id, :"$1", :_}, [{:<, :"$1", version}], [{:const, row}]}]
-      _ = :ets.select_replace(__MODULE__, older)
-    end
+    if not :ets.insert_new(__MODULE__, row), do: replace_older(row)
+    :ok
+  end
 
+  # Compare and replace in one step: other processes write this table too.
+  defp replace_older({id, version, _view} = row) do
+    older = [{{id, :"$1", :_}, [{:<, :"$1", version}], [{:const, row}]}]
+    _ = :ets.select_replace(__MODULE__, older)
     :ok
   end
 
