@@ -7,7 +7,7 @@
     {
       "uid": "hfx-orphaned-holds",
       "title": "Orphaned holds",
-      "expr": "max by (instance, deployment_environment) (holdfast_holds_unwanted_oldest_seconds)",
+      "expr": "max by (instance, deployment_environment) (holdfast_holds_unwanted_oldest_seconds{job=\"holdfast-ex\"})",
       "above": 180,
       "for": "1m",
       "noData": "Alerting",
@@ -17,7 +17,7 @@
     {
       "uid": "hfx-hold-list-stale",
       "title": "HoldKeeper can't see the holds",
-      "expr": "max by (instance, deployment_environment) (holdfast_holds_list_age_seconds)",
+      "expr": "max by (instance, deployment_environment) (holdfast_holds_list_age_seconds{job=\"holdfast-ex\"})",
       "above": 180,
       "for": "1m",
       "noData": "OK",
@@ -27,7 +27,7 @@
     {
       "uid": "hfx-capture-failing",
       "title": "Capture keeps failing",
-      "expr": "max by (instance, deployment_environment) (holdfast_capture_failures)",
+      "expr": "max by (instance, deployment_environment) (holdfast_capture_failures{job=\"holdfast-ex\"})",
       "above": 4,
       "for": "0s",
       "noData": "OK",
@@ -37,7 +37,7 @@
     {
       "uid": "hfx-gate-starving",
       "title": "Gate is starving cancels",
-      "expr": "max by (instance, deployment_environment, class) (holdfast_gate_safety_wait_seconds{class=~\"cancel|capture\"})",
+      "expr": "max by (instance, deployment_environment, class) (holdfast_gate_safety_wait_seconds{job=\"holdfast-ex\", class=~\"cancel|capture\"})",
       "above": 5,
       "for": "2m",
       "noData": "OK",

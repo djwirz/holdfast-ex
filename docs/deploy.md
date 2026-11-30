@@ -9,9 +9,9 @@ Railway's usage limits are **per workspace**, so everything in the workspace cou
 2. Nothing is deployed until both exist.
 
 ## Accounts, once
-**Grafana Cloud** (free, no card):
-1. Create a stack. On its **OpenTelemetry** tile, note the OTLP endpoint and create a token. The tile gives the header as `Authorization=Basic%20…`. Here it is written with a plain space: `Authorization=Basic …`.
-2. For the alert rules, create a service account with the **Editor** role and a token for it. With `GRAFANA_URL`, `GRAFANA_TOKEN` and `ALERT_EMAIL` in the environment:
+**Grafana Cloud** (free). A stack another project already uses is fine: everything from here carries the job `holdfast-ex`, and the alert rules go in their own folder. The free limits are shared between them, so look at the stack's usage first.
+1. On the stack's **OpenTelemetry** tile, note the OTLP endpoint and create a token used by holdfast-ex only, so it can be revoked on its own. The tile gives the header as `Authorization=Basic%20…`. Here it is written with a plain space: `Authorization=Basic …`.
+2. For the alert rules, create a service account with the **Editor** role and a token for it. That role can change the whole stack, so delete the token once the rules are applied. With `GRAFANA_URL`, `GRAFANA_TOKEN` and `ALERT_EMAIL` in the environment:
 
 ```bash
 mix run --no-start scripts/alerts.exs

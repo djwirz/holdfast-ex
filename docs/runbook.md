@@ -5,7 +5,7 @@ One section per alert (spec §8, acceptance criterion 6). The first three come f
 ## Where to look
 - **Alerts** name the node (`instance`) and where it runs (`deployment_environment`: `production`, `drill` or `local`).
 - **Logs** are one JSON object a line, with `auction_id`, `bid_id`, `seq`, `payment_intent_id` and `request_id` where they apply. In Railway: the service → its logs, then filter by an id.
-- **Metrics** start with `holdfast_`. **Traces** are under the service name `holdfast-ex`, one per bid request.
+- **Metrics** start with `holdfast_` and carry `job="holdfast-ex"`. The stack may hold other projects' metrics, so filter on it. **Traces** are under the service name `holdfast-ex`, one per bid request.
 - **Stripe** (test mode) shows each hold with the metadata `holdfast_ex_bid_id` and `holdfast_ex_auction_id`.
 - **The log of an auction** is the truth: `SELECT seq, type, data, inserted_at FROM auction_events WHERE auction_id = '<id>' ORDER BY seq;`
 

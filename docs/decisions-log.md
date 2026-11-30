@@ -72,6 +72,7 @@ Questions from the planning handoff (2026-11-23) and from writing the spec. A de
 | Q48 | Whose address the sign-in limit counts behind a proxy | The header named by `CLIENT_IP_HEADER` (`x-real-ip` on Railway), only when named | Otherwise every visitor shares the proxy's limit, or any caller forges a fresh one | planner | |
 | Q49 | Where the host's settings live | Set by hand and listed in `docs/deploy.md`. No config file | Railway deprecated `railway.json`, and its replacement needs a Node toolchain for one service | planner | |
 | Q50 | README shape | The section order of Holdfast's README, since they will be read side by side. GIF and storm chart in slice 7 | Dan's request; presentation only, no comparing claims | Dan, 2026-11-29 | |
+| Q51 | Whether this project gets its own Grafana stack | No. It shares a stack another project uses: every alert query filters on `job="holdfast-ex"`, with its own folder, contact point and token | A second stack costs money. The free limits are shared | Dan, 2026-11-30 | |
 | Q-V1 (slice 6, deploy) | Image bases | `hexpm/elixir:1.20.5-erlang-29.1.3-debian-trixie-20261123-slim`, `debian:trixie-20261123-slim`, `node:26-trixie-slim`, GitHub REST `2026-03-10`, checked 2026-11-29. No new hex packages. The rest of Q-V1 stays open | Current releases | planner | |
 
 ## Still open
