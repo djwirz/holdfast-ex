@@ -52,6 +52,18 @@ defmodule HoldfastEx.Auctions do
     end
   end
 
+  @doc "A synthetic auction open from `now`: the seed command's, and the demo's."
+  @spec synthetic(DateTime.t(), pos_integer(), String.t()) :: map()
+  def synthetic(now, seconds, title) do
+    %{
+      title: title,
+      starts_at: now,
+      ends_at: DateTime.add(now, seconds, :second),
+      starting_price: 1_000,
+      min_increment: 100
+    }
+  end
+
   @doc "Records a new auction and starts its server. `opts` are the server's."
   @spec create(map(), keyword()) :: {:ok, Ecto.UUID.t()} | {:error, :invalid_auction}
   def create(params, opts \\ []) do

@@ -105,7 +105,8 @@ defmodule HoldfastEx.StripeGateTest do
 
   describe "the process" do
     setup do
-      # So slow a refill that only the reserve can explain a quick cancel.
+      # So slow a refill (a token in five seconds) that only the reserve can
+      # explain a cancel within one. The waits are generous for a loaded machine.
       opts = [rate: 0.2, burst: 4, max_in_flight: 3, reserve_tokens: 1, reserve_in_flight: 1]
       %{gate: start_supervised!({StripeGate, opts})}
     end
@@ -129,27 +130,27 @@ defmodule HoldfastEx.StripeGateTest do
       for n <- 1..200, do: caller(gate, :authorize, {:bid, n})
 
       # Bids take what isn't reserved and stop: two slots.
-      assert_receive {:granted, {:bid, _}, _}
-      assert_receive {:granted, {:bid, _}, _}
+      assert_receive {:granted, {:bid, _}, _}, 1_000
+      assert_receive {:granted, {:bid, _}, _}, 1_000
       refute_receive {:granted, {:bid, _}, _}, 50
 
       caller(gate, :cancel, :cancel)
-      assert_receive {:granted, :cancel, _}, 100
+      assert_receive {:granted, :cancel, _}, 1_000
     end
 
     test "a waiting cancel goes before the bids queued ahead of it", %{gate: gate} do
       for n <- 1..10, do: caller(gate, :authorize, {:bid, n})
-      assert_receive {:granted, {:bid, _}, first}
-      assert_receive {:granted, {:bid, _}, _}
+      assert_receive {:granted, {:bid, _}, first}, 1_000
+      assert_receive {:granted, {:bid, _}, _}, 1_000
 
       # The third slot, then none: this cancel has to queue.
       caller(gate, :cancel, :first_cancel)
-      assert_receive {:granted, :first_cancel, _}
+      assert_receive {:granted, :first_cancel, _}, 1_000
       caller(gate, :cancel, :second_cancel)
       refute_receive {:granted, :second_cancel, _}, 50
 
       send(first, :done)
-      assert_receive {:granted, :second_cancel, _}
+      assert_receive {:granted, :second_cancel, _}, 1_000
     end
 
     test "a caller that dies gives its turn back, queued or not", %{gate: gate} do

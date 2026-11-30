@@ -22,7 +22,7 @@ defmodule HoldfastEx.Test.HTTP do
   @doc """
   One request. Options: `:cookie`, `:headers`, `:body` (a term sent as JSON, or
   `{:raw, binary}`), `:origin` (sent on anything but GET; `nil` for none).
-  Returns `%{status, headers, body, json}`.
+  Returns `%{status, headers, cookies, body, json}`.
   """
   def request(base, method, path, opts \\ []) do
     headers = request_headers(method, opts)
@@ -42,7 +42,10 @@ defmodule HoldfastEx.Test.HTTP do
       if String.starts_with?(headers["content-type"] || "", "application/json") and body != "",
         do: JSON.decode!(body)
 
-    %{status: status, headers: headers, body: body, json: json}
+    # The map keeps one of a repeated header, so cookies are listed apart.
+    cookies = for {~c"set-cookie", value} <- response_headers, do: to_string(value)
+
+    %{status: status, headers: headers, cookies: cookies, body: body, json: json}
   end
 
   defp request_headers(method, opts) do

@@ -156,7 +156,7 @@ The HTTP and SSE contract is Holdfast's, kept stable so Holdfast's page and k6 s
 | Route | Answers |
 |---|---|
 | `POST /api/auth/dev` `{ login }` (only with dev sign-in enabled) | `204` and the `holdfast_session` cookie; `400` unless `login` is 1 to 39 of `A-Z a-z 0-9 -`; `429` rate limited |
-| `GET /api/auth/github` and its callback (only with GitHub sign-in configured; slice 6) | a redirect to GitHub, then back with the `holdfast_session` cookie |
+| `GET /api/auth/github` and `/api/auth/github/callback` (only with GitHub sign-in configured) | a redirect to GitHub, then back with the `holdfast_session` cookie; `400` for an expired or forged sign-in, `429` rate limited, `503` if GitHub can't be reached |
 | `POST /api/auth/logout` | `204` |
 | `GET /api/config` | `{ githubSignIn, devSignIn, cardRequired, stripePublishableKey }` |
 | `GET /api/me` | `{ user: { login }, hasCard, cardRequired }`, or `401` signed out |
@@ -198,6 +198,8 @@ A retry with the same key and amount returns the same bid as it stands now. A bi
 - `auction.extended`, if soft close is built.
 - An event is the same whether it arrives live or is read from the log: every field comes from the log up to that event. So the append returns each row's database time, and `status` in `auction.closed` is always `closed`, even once the snapshot says `settled`.
 - Each event's id is its auction version. With `Last-Event-ID`, the stream sends the public events after it and no snapshot. Comment lines keep an idle stream open.
+
+**For the host, outside the contract:** `GET /healthz` is `200` once the node can reach its database.
 
 **Pages:** the node serves the built page, and a `GET` for a page route such as `/auctions/:id` gets `index.html`. Unknown paths under `/api/` stay JSON `404`s.
 
@@ -274,7 +276,8 @@ And the design rule they rest on, tested directly:
 
 ## 9. Security
 - Secrets (Stripe keys, webhook secret, session secret, alias key) live in the host's secret store, never in the repo, logs or PR text.
-- At startup, production refuses: non-`sk_test_` keys, a non-`https` app origin, and dev sign-in. Production signs bidders in with GitHub, reading only the public profile (ADR 0020).
+- At startup, production refuses: non-`sk_test_` keys or no Stripe at all, a non-`https` app origin, dev sign-in, no GitHub OAuth app, and an alias key under 32 characters. Production signs bidders in with GitHub, reading only the public profile, with `state` and PKCE (ADR 0020). The user is GitHub's numeric id; the token is used once and not kept.
+- Behind a proxy, the per-address limit counts the address in the header named by `CLIENT_IP_HEADER`, which is believed only when configured.
 - Sessions: `HttpOnly`, `Secure`, `SameSite=Lax` cookies with 32 random bytes; only their SHA-256 is stored. Origin check on state-changing requests, against the configured app origin and not the request's `Host`; the signed Stripe webhook is exempt.
 - Request bodies are validated, and amounts are integers in a sane range. Bids are rate-limited per user, sign-in per IP. Both limits are configuration: a load run signs every bidder in from one address, so it raises them and records the values.
 - Webhook signatures are verified on the raw body.

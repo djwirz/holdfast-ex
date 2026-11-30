@@ -115,6 +115,13 @@ jobs:
       - run: npm install -g pnpm@12.21.0
       - run: scripts/fetch-page.sh
 
+  # The release image, started as production would be, and smoke-tested.
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/image-smoke.sh
+
   gitleaks:
     runs-on: ubuntu-24.04
     steps:

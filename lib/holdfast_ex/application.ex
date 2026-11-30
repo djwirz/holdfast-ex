@@ -5,6 +5,7 @@ defmodule HoldfastEx.Application do
   @impl true
   def start(_type, _args) do
     :ok = HoldfastEx.Payments.check_config!()
+    :ok = HoldfastEx.Production.check_config!()
 
     children =
       [
@@ -30,6 +31,9 @@ defmodule HoldfastEx.Application do
         ] ++
         web(Application.fetch_env!(:holdfast_ex, :http_port)) ++
         [
+          # Off unless configured. Nothing leans on it.
+          {HoldfastEx.DemoKeeper,
+           [name: HoldfastEx.DemoKeeper] ++ Application.fetch_env!(:holdfast_ex, :demo_keeper)},
           # Last, so that its failing restarts nothing else. What is emitted
           # before it is up goes uncounted.
           {HoldfastEx.Metrics,
@@ -52,5 +56,7 @@ defmodule HoldfastEx.Application do
 
   # After what they need, so requests arrive only once that is up.
   defp web(nil), do: []
-  defp web(port), do: [{HoldfastEx.Web, port: port}]
+
+  defp web(port),
+    do: [{HoldfastEx.Web, port: port, ip: Application.fetch_env!(:holdfast_ex, :http_ip)}]
 end
