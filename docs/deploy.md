@@ -25,10 +25,10 @@ mix run --no-start scripts/alerts.exs
 - Homepage URL: `https://<domain>`.
 - Authorization callback URL: `https://<domain>/api/auth/github/callback`. Leave wildcard matching and device flow off.
 
-**Stripe** (test mode). holdfast-ex has a **sandbox of its own**, not one another app uses. In a shared one each app lists the other's holds and receives its webhooks, they draw on the same request limit (our gate assumes most of a sandbox's), and the other app has to be trusted to leave our holds alone.
-1. In the account picker, open **Sandboxes** and create one for holdfast-ex. An account can have up to five.
-2. **Switch into it** and stay there for the rest of these steps.
-3. From its API keys, `STRIPE_PUBLISHABLE_KEY` is the `pk_test_…` key and `STRIPE_SECRET_KEY` the `sk_test_…` key. Check both come from this sandbox.
+**Stripe** (test mode). holdfast-ex has a **test environment of its own**, not one another app uses. In a shared one each app lists the other's holds and receives its webhooks, they draw on the same request limit (our gate assumes most of a sandbox's), and the other app has to be trusted to leave our holds alone. More than one sandbox needs an activated live account, which this project doesn't use.
+1. An account without one still has two places: its **sandbox** and the older **test mode**. Look in each for the other app's PaymentIntents, and take the one without them. If both are in use, make a second Stripe account instead (account name at the top left → **New account**).
+2. **Switch into it** and stay there for the rest of these steps. Check that it can hold a webhook of its own.
+3. From its API keys, `STRIPE_PUBLISHABLE_KEY` is the `pk_test_…` key and `STRIPE_SECRET_KEY` the `sk_test_…` key. Check both come from this environment, and that they differ from the other app's.
 4. In **Workbench → Webhooks**, create an event destination for **your account**:
    - Payload: **Snapshot**. Not Thin, which the dashboard recommends: Thin leaves out the object, and the handler reads the PaymentIntent's metadata from it.
    - API version: `2026-11-18.endive`, the one the client sends.
@@ -36,7 +36,7 @@ mix run --no-start scripts/alerts.exs
    - Destination: **Webhook endpoint**, URL `https://<domain>/api/stripe/webhook`.
 5. Reveal its signing secret (`whsec_…`): that is `STRIPE_WEBHOOK_SECRET`.
 
-A sandbox retries a failed delivery only a few times. A lost one costs only time: HoldKeeper and the sweep catch up.
+Stripe retries a failed test delivery only a few times. A lost one costs only time: HoldKeeper and the sweep catch up.
 
 ## The app service
 **Settings:**
@@ -56,8 +56,8 @@ Railway builds the `Dockerfile` by itself. These settings are set by hand and li
 | `APP_ORIGIN` | `https://<domain>`, no trailing slash |
 | `DATABASE_URL` | a reference to the Postgres service's `DATABASE_URL` (the private one) |
 | `ALIAS_KEY` | 32 characters or more, e.g. `openssl rand -base64 48`. Changing it renames every bidder |
-| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | `sk_test_…` and `pk_test_…` from holdfast-ex's own sandbox; anything but test keys is refused |
-| `STRIPE_WEBHOOK_SECRET` | from that sandbox's webhook, above |
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | `sk_test_…` and `pk_test_…` from holdfast-ex's own environment; anything but test keys is refused |
+| `STRIPE_WEBHOOK_SECRET` | from that environment's webhook, above |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | from the OAuth app |
 | `CLIENT_IP_HEADER` | `x-real-ip`: Railway's proxy puts the caller's address there |
 | `DEMO_AUCTIONS` | `1`: keeps a demo auction open |
@@ -80,7 +80,7 @@ scripts/smoke.sh https://<domain>
 STREAM_SECONDS=960 scripts/smoke.sh https://<domain>
 ```
 
-3. By hand, in a browser: sign in with GitHub, save the test card `4242 4242 4242 4242`, bid, and outbid yourself from a second account or let the auction end. In holdfast-ex's Stripe sandbox check one hold per bid, the outbid one canceled, the winner's captured, and the webhook's deliveries answered `200`.
+3. By hand, in a browser: sign in with GitHub, save the test card `4242 4242 4242 4242`, bid, and outbid yourself from a second account or let the auction end. In holdfast-ex's Stripe environment check one hold per bid, the outbid one canceled, the winner's captured, and the webhook's deliveries answered `200`.
 4. If Hobby offers them, turn on daily backups on the Postgres volume.
 
 ## Operating it
