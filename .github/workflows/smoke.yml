@@ -1,8 +1,12 @@
-# After a deploy, and by hand: the deployed node, checked from outside.
+# After a deploy, every half hour, and by hand: the deployed node, checked from
+# outside. The schedule is there because no deployment event has ever arrived
+# from Railway, so the deploy trigger alone has never run this.
 name: Smoke
 
 on:
   deployment_status:
+  schedule:
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -11,10 +15,23 @@ permissions:
 jobs:
   smoke:
     # SMOKE_URL is a repository variable, the public origin. Unset, nothing runs.
-    if: vars.SMOKE_URL != '' && (github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success')
+    if: vars.SMOKE_URL != '' && (github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: scripts/smoke.sh "$SMOKE_URL"
         env:
           SMOKE_URL: ${{ vars.SMOKE_URL }}
+      # The node's metrics, as Grafana holds them. Needs a Viewer service account
+      # token as the secret GRAFANA_READ_TOKEN and the stack's address as the
+      # variable GRAFANA_URL. Without both it is skipped, and the run says so.
+      - name: Metrics reach Grafana
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_READ_TOKEN }}
+        run: |
+          if [ -z "$GRAFANA_URL" ] || [ -z "$GRAFANA_READ_TOKEN" ]; then
+            echo "::warning::GRAFANA_URL or GRAFANA_READ_TOKEN is not set, so metrics were not checked"
+          else
+            scripts/metrics-check.sh
+          fi

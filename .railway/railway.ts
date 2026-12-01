@@ -9,7 +9,7 @@ export default defineRailway(() => {
   const postgresVolume = volume("postgres-volume", { alerts: { usage: { "100": {}, "80": {}, "95": {} } }, allowOnlineResize: true, region: "us-west2", sizeMB: 5000 });
   const holdfastEx = service("holdfast-ex", {
     // Deploys follow main, and wait for its CI checks to pass.
-    source: github("djwirz/holdfast-ex", { branch: "main", checkSuites: true }),
+    source: github("djwirz/holdfast-ex", { branch: "main", checkSuites: true, upstreamUrl: "https://github.com/djwirz/holdfast-ex" }),
     build: { buildEnvironment: "V3", builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     // Migrations run before each deploy; a failure stops it (ADR 0005).
     preDeploy: '/app/bin/holdfast_ex eval "HoldfastEx.Release.migrate()"',

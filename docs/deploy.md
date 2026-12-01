@@ -32,6 +32,7 @@ Everything below is new for holdfast-ex. In order:
 | 4 | The alert rules | Only you know where alerts should go | applied 2026-12-01; run again only after changing `ops/alerts.json` |
 | 5 | The app service settings and variables | The settings are in `.railway/railway.ts` and the variables in `.env.railway`; two commands apply them | the deploy (commands already run for this project) |
 | 6 | `SMOKE_URL` | Same address as `APP_ORIGIN` | a GitHub Actions **variable**, set with one `gh` command (already done for this domain) |
+| 7 | `GRAFANA_URL` (variable), `GRAFANA_READ_TOKEN` (secret) | Holdfast's stack address, and the token of a Viewer service account made for CI. The scheduled smoke run uses them to check that metrics arrive (`scripts/metrics-check.sh`). Skipped with a warning while unset | `gh variable set GRAFANA_URL`, `gh secret set GRAFANA_READ_TOKEN` |
 
 ## 1. Railway project, Postgres and domain
 
@@ -117,7 +118,7 @@ Railway sets `PORT`. The image sets the rest. Check the **Variables** tab once t
 
 ## 6. After the first deploy
 
-1. Set the repository variable `SMOKE_URL` (already done for this domain), so the smoke workflow runs after each successful deploy:
+1. Set the repository variable `SMOKE_URL` (already done for this domain), so the smoke workflow runs after each successful deploy, and every half hour on a schedule (Railway has not been seen to send GitHub deployment events, so the schedule is what runs it in practice; a failed run emails the repository owner):
 
 ```bash
 gh variable set SMOKE_URL --body "https://<domain>" --repo djwirz/holdfast-ex
@@ -156,6 +157,7 @@ scripts/image-smoke.sh
 ## Not confirmed
 Dashboard steps were read against the vendors' docs on 2026-12-01, not tried. Still unconfirmed:
 - That the `source.checkSuites` setting (Wait for CI) took effect. `rw config apply` reported success, but a later `rw config plan` still listed it as a pending change, and the service showed a waiting deployment. Look at Railway's service settings once, and at the deploy.
+- That auto-deploy follows `main`. The 2026-12-01 merge of PR 17 passed CI and no deployment started in the following minutes; the live node was redeployed by hand with `railway redeploy --from-source`. `rw config apply` reports `source.checkSuites` applied (with `upstreamUrl`, as Holdfast has), yet `rw config plan` still lists it as pending, which Holdfast's project does not. Whether the next merge deploys by itself is the test.
 - That the Stripe API version picker offers `2026-11-18.endive`. The value is the one in `lib/holdfast_ex/payments/stripe/client.ex`.
 - That GitHub's OAuth app page still lets you add a second callback URL. GitHub's docs say up to ten.
 - That `rw variable set` stored the `Authorization=Basic …` value (with its space) and the `${{Postgres.DATABASE_URL}}` reference as written. The values were not read back.
