@@ -2,6 +2,10 @@
 
 Real-time auctions in Elixir/OTP where a bid counts only once a Stripe authorization hold covers it. Each auction is one supervised process that rebuilds itself from an append-only event log, so a crash is a restart, not a repair. Holds that stop mattering follow from the state and are released by one loop, and Stripe's rate limit is part of the design.
 
+![Two people bid against each other in two browsers. Each page updates live, the loser is told they were outbid, a bid under the minimum is refused, and the auction ends on the server's clock.](docs/img/demo.gif)
+
+Two bidders in two browsers, against a local node and Holdfast's payment fake. `scripts/demo-gif.sh` records it again.
+
 **Live demo:** https://holdfast-ex-production.up.railway.app. Watching an auction needs no sign-in. To bid, sign in with GitHub and add Stripe's test card; it is Stripe test mode, so no real money moves.
 
 **Status:** built and deployed on Railway, one node with Postgres, with traces and metrics in Grafana Cloud. The pure core with its property tests, the event log, one supervised process per auction, the HTTP and SSE contract (Holdfast's page and storm run against it unchanged), payments (Stripe test mode, the rate gate, the loop that releases holds and captures winners), two clustered nodes that survive one dying or the two being split, GitHub sign-in, alerts with a runbook, and deploys from CI. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). How it was built and what went wrong: [docs/case-study.md](docs/case-study.md). Stripe test mode and synthetic data only.
