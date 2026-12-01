@@ -32,6 +32,7 @@ Everything below is new for holdfast-ex. In order:
 | 4 | The alert rules | Only you know where alerts should go | applied 2026-12-01; run again only after changing `ops/alerts.json` |
 | 5 | The app service settings and variables | The settings are in `.railway/railway.ts` and the variables in `.env.railway`; two commands apply them | the deploy (commands already run for this project) |
 | 6 | `SMOKE_URL` | Same address as `APP_ORIGIN` | a GitHub Actions **variable**, set with one `gh` command (already done for this domain) |
+| 7 | `GRAFANA_URL` (variable), `GRAFANA_READ_TOKEN` (secret) | Holdfast's stack address, and the token of a Viewer service account made for CI. The scheduled smoke run uses them to check that metrics arrive (`scripts/metrics-check.sh`). Skipped with a warning while unset | `gh variable set GRAFANA_URL`, `gh secret set GRAFANA_READ_TOKEN` |
 
 ## 1. Railway project, Postgres and domain
 

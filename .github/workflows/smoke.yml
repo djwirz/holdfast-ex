@@ -22,3 +22,16 @@ jobs:
       - run: scripts/smoke.sh "$SMOKE_URL"
         env:
           SMOKE_URL: ${{ vars.SMOKE_URL }}
+      # The node's metrics, as Grafana holds them. Needs a Viewer service account
+      # token as the secret GRAFANA_READ_TOKEN and the stack's address as the
+      # variable GRAFANA_URL. Without both it is skipped, and the run says so.
+      - name: Metrics reach Grafana
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_READ_TOKEN }}
+        run: |
+          if [ -z "$GRAFANA_URL" ] || [ -z "$GRAFANA_READ_TOKEN" ]; then
+            echo "::warning::GRAFANA_URL or GRAFANA_READ_TOKEN is not set, so metrics were not checked"
+          else
+            scripts/metrics-check.sh
+          fi
