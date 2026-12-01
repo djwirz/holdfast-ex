@@ -14,3 +14,6 @@ erl_crash.dump
 *.log
 # Holdfast's page and storm, fetched from a pinned commit (decisions log, Q-R2)
 /vendor/holdfast/
+
+# Railway's SDK for .railway/railway.ts, installed by hand (docs/deploy.md)
+/node_modules/

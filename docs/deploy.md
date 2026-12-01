@@ -6,7 +6,7 @@ One node and Postgres on Railway (ADR 0021), traces and metrics to Grafana Cloud
 
 Two git-ignored files in the repository folder hold everything that came from Holdfast, filled in from its `.env.local` without printing any value:
 
-- **`.env.railway`**: the variables for the Railway app service, ready to paste into Railway's **RAW Editor** (step 5). It is not a shell file: don't `source` it, because the OTLP header contains a space.
+- **`.env.railway`**: the variables for the Railway app service, set on the service by a command (step 5). It is not a shell file: don't `source` it, because the OTLP header contains a space.
 - **`.env.local`**: the Stripe keys (for `scripts/stripe-live.sh`) and the three values `scripts/alerts.exs` reads.
 
 | Value | Where it came from | File |
@@ -30,7 +30,7 @@ Everything below is new for holdfast-ex. In order:
 | 2 | holdfast-ex's callback URL on Holdfast's GitHub OAuth app | The app only accepts callbacks it lists | nothing new; the app's id and secret are already in `.env.railway` |
 | 3 | holdfast-ex's own Stripe webhook destination | A webhook belongs to one URL, so it has its own signing secret | `STRIPE_WEBHOOK_SECRET` (Railway variable) |
 | 4 | The alert rules | Only you know where alerts should go | applied 2026-12-01; run again only after changing `ops/alerts.json` |
-| 5 | The app service settings and variables | Set in Railway by hand | the deploy |
+| 5 | The app service settings and variables | The settings are in `.railway/railway.ts` and the variables in `.env.railway`; two commands apply them | the deploy (commands already run for this project) |
 | 6 | `SMOKE_URL` | Same address as `APP_ORIGIN` | a GitHub Actions **variable**, set with one `gh` command (already done for this domain) |
 
 ## 1. Railway project, Postgres and domain
@@ -88,25 +88,32 @@ The telemetry token is shared too, so revoking it cuts both apps' telemetry.
 
 ## 5. The app service
 
-**Settings** on the app service:
+Both parts are commands, not dashboard clicks (decisions-log Q55). They use Railway's CLI, run through `npx` on Node 26 so nothing is installed globally (`brew install railway` builds from source and is slow):
 
-| Setting | Value |
-|---|---|
-| Source branch | `main`, with **Wait for CI** on. CI runs on pushes to `main`, which Railway needs |
-| Pre-deploy command | `/app/bin/holdfast_ex eval "HoldfastEx.Release.migrate()"` |
-| Healthcheck path | `/healthz` |
+```bash
+rw() { fnm exec --using 26 npx -y @railway/cli "$@"; }
+rw login                                   # approve the code in your browser, once
+rw link --project welcoming-growth --service holdfast-ex
+fnm exec --using 26 npm install railway --no-save --no-package-lock   # the SDK the config file imports; git-ignored
+```
 
-Railway builds the `Dockerfile` by itself. These settings are set by hand and listed here: Railway has deprecated its `railway.json` file, and decisions-log Q49 records why none is kept.
+**Settings** are in [`.railway/railway.ts`](../.railway/railway.ts): the source branch `main` with Wait for CI on (`checkSuites`), the `Dockerfile` as the builder, the pre-deploy migration, and the healthcheck path `/healthz`. Preview, then apply:
 
-**Variables:** on the app service's **Variables** tab, open the **RAW Editor** and paste the contents of `.env.railway` (without any quotes). Then add the three that only exist now:
+```bash
+rw config plan     # read only: what would change
+rw config apply --yes
+```
 
-| Variable | Value |
-|---|---|
-| `APP_ORIGIN` | `https://<domain>`, from step 1 |
-| `DATABASE_URL` | a reference to the Postgres service's variable, `${{<service name>.DATABASE_URL}}`, with the Postgres service's name as Railway shows it. Use `DATABASE_URL`, the private one, not `DATABASE_PUBLIC_URL` |
-| `STRIPE_WEBHOOK_SECRET` | the `whsec_…` from step 3 |
+Variables are deliberately not in that file (it would hold secrets), so the file leaves them alone.
 
-Railway stages variable changes. **Review and deploy** them, or nothing changes. Railway sets `PORT`. The image sets the rest.
+**Variables** come from `.env.railway`, one command, which sets them without starting a deploy. `APP_ORIGIN`, `STRIPE_WEBHOOK_SECRET` and the `DATABASE_URL` reference (`${{Postgres.DATABASE_URL}}`, the private one, not `DATABASE_PUBLIC_URL`) are already in that file:
+
+```bash
+args=(); while IFS= read -r line; do [ -n "$line" ] && args+=("$line"); done < .env.railway
+rw variable set "${args[@]}" --skip-deploys
+```
+
+Railway sets `PORT`. The image sets the rest. Check the **Variables** tab once that `OTEL_EXPORTER_OTLP_HEADERS` starts `Authorization=Basic ` and `DATABASE_URL` shows as a reference to Postgres.
 
 ## 6. After the first deploy
 
@@ -148,7 +155,7 @@ scripts/image-smoke.sh
 
 ## Not confirmed
 Dashboard steps were read against the vendors' docs on 2026-12-01, not tried. Still unconfirmed:
-- How Railway creates a project from a repository and adds Postgres, and the exact labels of the source branch, healthcheck path and pre-deploy command fields.
+- That the `source.checkSuites` setting (Wait for CI) took effect. `rw config apply` reported success, but a later `rw config plan` still listed it as a pending change, and the service showed a waiting deployment. Look at Railway's service settings once, and at the deploy.
 - That the Stripe API version picker offers `2026-11-18.endive`. The value is the one in `lib/holdfast_ex/payments/stripe/client.ex`.
 - That GitHub's OAuth app page still lets you add a second callback URL. GitHub's docs say up to ten.
-- That Railway's RAW Editor takes `.env.railway` as pasted, including the `Authorization=Basic …` value with its space.
+- That `rw variable set` stored the `Authorization=Basic …` value (with its space) and the `${{Postgres.DATABASE_URL}}` reference as written. The values were not read back.
