@@ -1,0 +1,58 @@
+# Deploys main to Railway once CI has passed on it, and waits for the deploy to
+# be live. Railway's own deploy-on-push did not fire (docs/deploy.md), and this
+# way a merge's deploy shows up as a run here, failing if the node doesn't come up.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One deploy at a time, in order: a newer merge waits for the one running.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # A Railway project token for the production environment (a secret).
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY: npx --yes @railway/cli@5.77.1
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Deploy the commit CI passed
+        run: $RAILWAY redeploy --service holdfast-ex --commit "$SHA" --yes
+
+      # The deploy for this commit ends SUCCESS once the health check passes.
+      - name: Wait for it
+        run: |
+          for _ in $(seq 1 60); do
+            status=$($RAILWAY deployment list --service holdfast-ex --json |
+              jq -r --arg sha "$SHA" '[.[] | select(.meta.commitHash == $sha)][0].status // "PENDING"')
+            echo "deployment for ${SHA:0:7}: $status"
+            case "$status" in
+              SUCCESS) exit 0 ;;
+              FAILED|CRASHED|REMOVED) echo "the deploy did not come up" >&2; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "timed out waiting for the deploy" >&2
+          exit 1
+
+      - name: Smoke-check the deployed node
+        if: vars.SMOKE_URL != ''
+        run: scripts/smoke.sh "$SMOKE_URL"
+        env:
+          SMOKE_URL: ${{ vars.SMOKE_URL }}
