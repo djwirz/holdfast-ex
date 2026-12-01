@@ -157,7 +157,7 @@ scripts/image-smoke.sh
 ## Not confirmed
 Dashboard steps were read against the vendors' docs on 2026-12-01, not tried. Still unconfirmed:
 - That the `source.checkSuites` setting (Wait for CI) took effect. `rw config apply` reported success, but a later `rw config plan` still listed it as a pending change, and the service showed a waiting deployment. Look at Railway's service settings once, and at the deploy.
-- That auto-deploy follows `main`. The 2026-12-01 merge of PR 17 passed CI and no deployment started in the following minutes; the live node was redeployed by hand with `railway redeploy --from-source`. `rw config plan` still lists `source.checkSuites` as pending.
+- That auto-deploy follows `main`. The 2026-12-01 merge of PR 17 passed CI and no deployment started in the following minutes; the live node was redeployed by hand with `railway redeploy --from-source`. `rw config apply` reports `source.checkSuites` applied (with `upstreamUrl`, as Holdfast has), yet `rw config plan` still lists it as pending, which Holdfast's project does not. Whether the next merge deploys by itself is the test.
 - That the Stripe API version picker offers `2026-11-18.endive`. The value is the one in `lib/holdfast_ex/payments/stripe/client.ex`.
 - That GitHub's OAuth app page still lets you add a second callback URL. GitHub's docs say up to ten.
 - That `rw variable set` stored the `Authorization=Basic …` value (with its space) and the `${{Postgres.DATABASE_URL}}` reference as written. The values were not read back.
