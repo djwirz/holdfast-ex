@@ -1,8 +1,12 @@
-# After a deploy, and by hand: the deployed node, checked from outside.
+# After a deploy, every half hour, and by hand: the deployed node, checked from
+# outside. The schedule is there because no deployment event has ever arrived
+# from Railway, so the deploy trigger alone has never run this.
 name: Smoke
 
 on:
   deployment_status:
+  schedule:
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -11,7 +15,7 @@ permissions:
 jobs:
   smoke:
     # SMOKE_URL is a repository variable, the public origin. Unset, nothing runs.
-    if: vars.SMOKE_URL != '' && (github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success')
+    if: vars.SMOKE_URL != '' && (github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
