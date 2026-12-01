@@ -215,6 +215,39 @@ defmodule HoldfastEx.TelemetryTest do
     end
   end
 
+  describe "the exporter's config" do
+    # Grafana Cloud takes only cumulative counters and histograms and answers 400
+    # to delta, which this SDK uses for them unless the reader says otherwise.
+    test "asks for cumulative temporality for every instrument kind" do
+      previous = System.get_env("OTEL_EXPORTER_OTLP_ENDPOINT")
+      System.put_env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
+
+      on_exit(fn ->
+        if previous,
+          do: System.put_env("OTEL_EXPORTER_OTLP_ENDPOINT", previous),
+          else: System.delete_env("OTEL_EXPORTER_OTLP_ENDPOINT")
+      end)
+
+      config = Config.Reader.read!("config/runtime.exs", env: :dev, target: :host)
+
+      [%{module: :otel_metric_reader, config: reader}] =
+        config[:opentelemetry_experimental][:readers]
+
+      kinds = [
+        :counter,
+        :observable_counter,
+        :updown_counter,
+        :observable_updowncounter,
+        :histogram,
+        :observable_gauge
+      ]
+
+      for kind <- kinds do
+        assert reader.default_temporality_mapping[kind] == :temporality_cumulative
+      end
+    end
+  end
+
   describe "a log line" do
     defp line(event) do
       event

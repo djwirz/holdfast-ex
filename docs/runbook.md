@@ -12,7 +12,7 @@ One section per alert (spec §8, acceptance criterion 6). The first three come f
 ## Orphaned holds
 **Means:** a hold that no open auction or winner needs has stayed live for more than three minutes (invariant 4), or no metrics arrive at all.
 
-1. If the alert says there is no data, check the node first: is it up, and do its logs show export errors? Nothing else here can fire while no metrics arrive.
+1. If the alert says there is no data, check the node first: is it up, and do its logs show export errors? Nothing else here can fire while no metrics arrive. `status=400 … invalid temporality and type combination` means Grafana got delta counters or histograms. The reader's `default_temporality_mapping` in `config/runtime.exs` must stay cumulative; the SDK reads no `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`.
 2. Search the logs for `cancel of` to get the PaymentIntent, auction and the provider's reason.
 3. `rate_limited` or a lost connection: HoldKeeper retries by itself, up to every five minutes. Watch the next passes.
 4. Any other reason: look at the intent in the Stripe dashboard. If it is already canceled or expired, the list will drop it and the alert clears. If it is live, cancel it there.
