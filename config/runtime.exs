@@ -101,7 +101,22 @@ if config_env() != :test do
         deployment: [environment: env.("DEPLOYMENT_ENVIRONMENT") || "local"]
       ]
 
-    metrics = %{export_interval_ms: 15_000, exporter: {:otel_exporter_metrics_otlp, %{}}}
+    # Counters and histograms are delta by default in this SDK, and Grafana Cloud
+    # rejects delta ("invalid temporality and type combination"). The SDK reads no
+    # OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE, so the reader is told.
+    # Gauges carry no temporality on the wire.
+    metrics = %{
+      export_interval_ms: 15_000,
+      exporter: {:otel_exporter_metrics_otlp, %{}},
+      default_temporality_mapping: %{
+        counter: :temporality_cumulative,
+        observable_counter: :temporality_cumulative,
+        updown_counter: :temporality_cumulative,
+        observable_updowncounter: :temporality_cumulative,
+        histogram: :temporality_cumulative,
+        observable_gauge: :temporality_cumulative
+      }
+    }
 
     config :opentelemetry_experimental,
       readers: [%{module: :otel_metric_reader, config: metrics}]
