@@ -26,7 +26,7 @@ Everything below is new for holdfast-ex. In order:
 
 | # | What | Why it can't be copied | Ends up as |
 |---|---|---|---|
-| 1 | Railway budget limit and alert | Railway's limit is per workspace and set by you | nothing; it must exist before any deploy |
+| 1 | Check the Railway budget limit and alert you already set | It is per workspace; decisions-log Q-D4 still needs the workspace and figure recorded | nothing; a one-time check |
 | 2 | Railway project, Postgres, and a public domain | The domain is new | `APP_ORIGIN`, and the `DATABASE_URL` reference (both Railway variables) |
 | 3 | holdfast-ex's callback URL on Holdfast's GitHub OAuth app | The app only accepts callbacks it lists | nothing new; the app's id and secret are already in `.env.railway` |
 | 4 | holdfast-ex's own Stripe webhook destination | A webhook belongs to one URL, so it has its own signing secret | `STRIPE_WEBHOOK_SECRET` (Railway variable) |
@@ -36,11 +36,7 @@ Everything below is new for holdfast-ex. In order:
 
 ## 1. The budget
 
-Railway's usage limits are **per workspace**, so everything in the workspace counts against one limit, and reaching it stops all of it. Decide the workspace first, looking at what already runs there.
-
-1. Open the workspace's **Usage** page (use the account switcher at the top left to pick the workspace). You need to be its admin.
-2. **Set Usage Limits**: a **Custom email alert** below the limit, and a **Hard limit** of $10, which is the smallest Railway allows. A different limit needs a new ADR.
-3. Nothing is deployed until both exist.
+You have already set the limits and the email alert on your Railway account, so there is nothing to create. Railway's usage limits are **per workspace**, though, and everything in the workspace counts against one limit. So check once, on the workspace's **Usage** page (account switcher, top left), that the workspace you deploy into is the one with the limit, and that the hard limit is $10 (ADR 0021; any other figure needs a new ADR). Then record the workspace and figure as the answer to decisions-log Q-D4.
 
 ## 2. Railway project, Postgres and domain
 
