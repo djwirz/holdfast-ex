@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 472" role="img" aria-label="One bid's trace across 2 nodes, 501 milliseconds in all.">
+<style>text{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}.m{fill:#59636e}.w{fill:#fff}.g{stroke:#d1d9e0;stroke-width:1}</style>
+<rect width="900" height="472" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="24" y="34" font-size="18" font-weight="600">One bid, traced across two nodes</text>
+<text x="24" y="54" font-size="12.5" class="m">Trace b0d6854e… in Grafana Tempo, from a local two-node run. The request reaches hf1; the rest runs on the other node.</text>
+<rect x="24" y="66" width="12" height="12" rx="2" fill="#2a6fdb"/><text x="42" y="76" font-size="12">hf1, took the request</text>
+<rect x="214" y="66" width="12" height="12" rx="2" fill="#d9730d"/><text x="232" y="76" font-size="12">hf2, owns the auction</text>
+<line class="g" x1="250.0" y1="104" x2="250.0" y2="412"/><text x="250.0" y="98" font-size="11" class="m" text-anchor="middle">0 ms</text>
+<line class="g" x1="371.7" y1="104" x2="371.7" y2="412"/><text x="371.7" y="98" font-size="11" class="m" text-anchor="middle">100 ms</text>
+<line class="g" x1="493.4" y1="104" x2="493.4" y2="412"/><text x="493.4" y="98" font-size="11" class="m" text-anchor="middle">200 ms</text>
+<line class="g" x1="615.0" y1="104" x2="615.0" y2="412"/><text x="615.0" y="98" font-size="11" class="m" text-anchor="middle">300 ms</text>
+<line class="g" x1="736.7" y1="104" x2="736.7" y2="412"/><text x="736.7" y="98" font-size="11" class="m" text-anchor="middle">400 ms</text>
+<line class="g" x1="858.4" y1="104" x2="858.4" y2="412"/><text x="858.4" y="98" font-size="11" class="m" text-anchor="middle">500 ms</text>
+<text x="24" y="129" font-size="12.5">POST /api/auctions/:id/bids</text>
+<rect x="250.0" y="117" width="610.0" height="16" rx="2" fill="#2a6fdb"/>
+<text x="258.0" y="129" font-size="11.5" class="w">501.3 ms</text>
+<text x="38" y="159" font-size="12.5">auction.call</text>
+<rect x="262.0" y="147" width="594.2" height="16" rx="2" fill="#2a6fdb"/>
+<text x="270.0" y="159" font-size="11.5" class="w">488.4 ms</text>
+<text x="52" y="189" font-size="12.5">auction.place_bid</text>
+<rect x="262.3" y="177" width="12.3" height="16" rx="2" fill="#d9730d"/>
+<text x="280.6" y="189" font-size="11.5" class="m">10.1 ms</text>
+<text x="66" y="219" font-size="12.5">auction.append</text>
+<rect x="262.4" y="207" width="11.9" height="16" rx="2" fill="#d9730d"/>
+<text x="280.3" y="219" font-size="11.5" class="m">9.7 ms</text>
+<text x="66" y="249" font-size="12.5">payments.authorize</text>
+<rect x="274.6" y="237" width="572.9" height="16" rx="2" fill="#d9730d"/>
+<text x="282.6" y="249" font-size="11.5" class="w">470.8 ms</text>
+<text x="80" y="279" font-size="12.5">gate.wait</text>
+<rect x="274.7" y="267" width="2.5" height="16" rx="2" fill="#d9730d"/>
+<text x="283.2" y="279" font-size="11.5" class="m">0.1 ms</text>
+<text x="80" y="309" font-size="12.5">provider.request</text>
+<rect x="274.9" y="297" width="572.5" height="16" rx="2" fill="#d9730d"/>
+<text x="282.9" y="309" font-size="11.5" class="w">470.5 ms</text>
+<text x="66" y="339" font-size="12.5">auction.decide_outcome</text>
+<rect x="847.6" y="327" width="8.5" height="16" rx="2" fill="#d9730d"/>
+<text x="841.6" y="339" font-size="11.5" class="m" text-anchor="end">6.9 ms</text>
+<text x="80" y="369" font-size="12.5">auction.append</text>
+<rect x="847.7" y="357" width="7.8" height="16" rx="2" fill="#d9730d"/>
+<text x="841.7" y="369" font-size="11.5" class="m" text-anchor="end">6.4 ms</text>
+<text x="80" y="399" font-size="12.5">auction.publish</text>
+<rect x="855.9" y="387" width="2.5" height="16" rx="2" fill="#d9730d"/>
+<text x="849.9" y="399" font-size="11.5" class="m" text-anchor="end">0.1 ms</text>
+<text x="24" y="450" font-size="11.5" class="m">Drawn from the span data Tempo returned: names, start offsets, durations and the node each span ran on.</text>
+</svg>
