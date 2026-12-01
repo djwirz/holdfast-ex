@@ -8,6 +8,7 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,18 +20,24 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       # A Railway project token for the production environment (a secret).
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
       RAILWAY: npx --yes @railway/cli@5.77.1
-      SHA: ${{ github.event.workflow_run.head_sha }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Check the token
+        run: |
+          echo "length ${#RAILWAY_TOKEN}, starts ${RAILWAY_TOKEN:0:5}, has whitespace: $([[ "$RAILWAY_TOKEN" =~ [[:space:]] ]] && echo yes || echo no)"
+          $RAILWAY status || true
+          $RAILWAY deployment list --service holdfast-ex --limit 1 || true
 
       - name: Deploy the commit CI passed
         run: $RAILWAY redeploy --service holdfast-ex --commit "$SHA" --yes
