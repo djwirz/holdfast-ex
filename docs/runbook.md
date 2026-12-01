@@ -60,4 +60,4 @@ Each alert is fired once on purpose, from local nodes against Holdfast's shared 
 | HoldKeeper can't see the holds | The fake is stopped | fired 2026-12-01, 321 s after the node started |
 | Capture keeps failing | The fake refuses every capture (`FAKE_CAPTURE_FAIL=permanent`) | fired 2026-12-01, 88 s after the node started |
 | Gate is starving cancels | One slot at the gate and a provider call of twenty seconds, with bids in flight and twenty auctions closing: safety calls wait behind the bids (the gate serves them first, so their own demand can't back them up) | fired 2026-12-01, 368 s after the node started |
-| Budget | The alert threshold lowered below usage | not yet |
+| Budget | The alert threshold lowered below usage | not fired, by choice (Dan, 2026-12-01): the limit and the alert were set up and confirmed in Railway, not drilled |
