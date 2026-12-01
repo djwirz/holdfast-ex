@@ -2,9 +2,49 @@
 
 Real-time auctions in Elixir/OTP where a bid counts only once a Stripe authorization hold covers it. Each auction is one supervised process that rebuilds itself from an append-only event log, so a crash is a restart, not a repair. Holds that stop mattering follow from the state and are released by one loop, and Stripe's rate limit is part of the design.
 
-**Live demo:** not deployed yet. It will take GitHub sign-in to bid and Stripe's test card, with no real money.
+**Live demo:** https://holdfast-ex-production.up.railway.app. Watching an auction needs no sign-in. To bid, sign in with GitHub and add Stripe's test card; it is Stripe test mode, so no real money moves.
 
-**Status:** slices 1 to 5 of 7 are built, and slice 6 is under way: the pure core with its property tests, the event log in Postgres, one supervised process per auction, the HTTP and SSE contract with Holdfast's page and storm running against it, payments (Stripe test mode, the rate gate, the loop that releases holds and captures winners), two clustered nodes that survive one dying or the two being split, and traces, metrics, alerts, GitHub sign-in and a release image. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). Stripe test mode and synthetic data only.
+**Status:** built and deployed on Railway, one node with Postgres, with traces and metrics in Grafana Cloud. The pure core with its property tests, the event log, one supervised process per auction, the HTTP and SSE contract (Holdfast's page and storm run against it unchanged), payments (Stripe test mode, the rate gate, the loop that releases holds and captures winners), two clustered nodes that survive one dying or the two being split, GitHub sign-in, alerts with a runbook, and deploys from CI. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). How it was built and what went wrong: [docs/case-study.md](docs/case-study.md). Stripe test mode and synthetic data only.
+
+## How it works
+Each auction is one process, started under its own small supervisor, so one that keeps crashing uses up only its own restarts. A node's processes start in order, and if one is restarted so are the ones after it (`rest_for_one`).
+
+```mermaid
+flowchart TB
+  root["HoldfastEx.Supervisor<br/>rest_for_one"]
+  root --> repo["Repo (Postgres)"]
+  root --> pubsub["PubSub"]
+  root --> cluster["Cluster"]
+  root --> gate["StripeGate<br/>every provider call takes a turn"]
+  root --> auctions["AuctionSupervisors<br/>DynamicSupervisor"]
+  root --> sweep["Sweep<br/>restarts auctions without a server"]
+  root --> keeper["HoldKeeper<br/>releases and captures holds"]
+  root --> web["Web (Bandit)"]
+  root --> metrics["Metrics"]
+  auctions --> sup1["AuctionSupervisor<br/>one per auction, temporary"]
+  sup1 --> server1["AuctionServer<br/>decides this auction's bids"]
+```
+
+A bid is decided in one place and is written to the log before anything else happens. Nothing replies, publishes or changes memory until the append has committed, so a crash at any step is a restart that replays the log.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant W as Web (any node)
+  participant A as AuctionServer (its node)
+  participant L as Postgres log
+  participant G as StripeGate
+  participant S as Stripe (test mode)
+  B->>W: POST /bids
+  W->>A: place_bid
+  A->>L: append bid_placed
+  A->>G: wait for a turn
+  G->>S: authorize the hold
+  S-->>A: hold authorized
+  A->>L: append bid_accepted
+  A-->>W: reply
+  A--)B: event stream (PubSub)
+```
 
 ## Correct under load
 Holdfast's k6 storm, unchanged, runs against two clustered nodes behind a round-robin proxy and a shared Stripe fake with latency, declines, lost responses and failing cancels. Afterwards a checker applies the invariants to the auction's log and the fake's record: every accepted bid covered by a hold and higher than the last, nothing accepted after the end, no retry making a second bid or hold, and no hold left over once idle. CI runs a short storm on every pull request.
@@ -13,6 +53,13 @@ Throughput under Stripe's sandbox limit, in words: in five two-node runs with th
 
 ## One bid, traced
 One bid's trace runs from the request through the auction's process, the append, the Stripe gate and the provider to each event stream written, on whichever node. Metrics cover bid outcomes, latency, the gate, pending bids and holds that shouldn't exist. Four alert rules watch for what a trace wouldn't show ([ops/alerts.json](ops/alerts.json)), each with a section in the [runbook](docs/runbook.md). Nothing is exported unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+![One bid's trace: the request lands on one node, the auction runs on the other, and the hold is placed there. 501 milliseconds in all.](docs/img/trace.svg)
+
+The picture is drawn from the spans Grafana Tempo returned for one bid in a local two-node run (`scripts/trace-svg.py` draws it from a trace's JSON).
+
+## Watched
+Four alerts live in Grafana, from [ops/alerts.json](ops/alerts.json), and the budget alert is Railway's own. Each has a section in [docs/runbook.md](docs/runbook.md), and `scripts/drill.sh` fires each Grafana alert once on purpose against local nodes. A scheduled run checks the deployed node and that its metrics arrive in Grafana.
 
 ## Local development
 Elixir and OTP at the versions in [.tool-versions](.tool-versions), and Docker for Postgres.

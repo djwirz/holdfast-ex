@@ -50,12 +50,14 @@ One section per alert (spec §8, acceptance criterion 6). The first three come f
 3. Raising the limit costs money: it is Dan's call. Once raised, Railway redeploys the stopped services by itself.
 
 ## Drills
-Each alert is fired once on purpose, from local nodes against Holdfast's shared fake, with `DEPLOYMENT_ENVIRONMENT=drill`. The budget alert is fired by lowering Railway's alert threshold below current usage, once. No fault switch exists in this service.
+Each alert is fired once on purpose, from local nodes against Holdfast's shared fake, with `DEPLOYMENT_ENVIRONMENT=drill`: `scripts/drill.sh` starts one node and one fake for each, causes the fault, and waits until Grafana reports the rule as Alerting for that node (the alert emails the contact point). The budget alert is fired by lowering Railway's alert threshold below current usage, once. No fault switch exists in this service.
+
+`scripts/drill.sh` reads the stack's address and a service account token from `.env.local`, and the OTLP endpoint and header from `.env.railway`, in the main checkout, and prints none of them. It needs Postgres, and `scripts/fetch-page.sh --no-build` run once.
 
 | Alert | How it is fired | Fired |
 |---|---|---|
-| Orphaned holds | The fake refuses every cancel (`FAKE_CANCEL_FAIL=permanent`) | not yet |
-| HoldKeeper can't see the holds | The fake is stopped | not yet |
-| Capture keeps failing | The fake refuses every capture (`FAKE_CAPTURE_FAIL=permanent`) | not yet |
-| Gate is starving cancels | A very small gate rate, with many holds to cancel | not yet |
+| Orphaned holds | The fake refuses every cancel (`FAKE_CANCEL_FAIL=permanent`), and a bid is outbid | fired 2026-12-01, 278 s after the node started |
+| HoldKeeper can't see the holds | The fake is stopped | fired 2026-12-01, 321 s after the node started |
+| Capture keeps failing | The fake refuses every capture (`FAKE_CAPTURE_FAIL=permanent`) | fired 2026-12-01, 88 s after the node started |
+| Gate is starving cancels | One slot at the gate and a provider call of twenty seconds, with bids in flight and twenty auctions closing: safety calls wait behind the bids (the gate serves them first, so their own demand can't back them up) | fired 2026-12-01, 368 s after the node started |
 | Budget | The alert threshold lowered below usage | not yet |
