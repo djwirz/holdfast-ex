@@ -17,7 +17,7 @@ token="${GRAFANA_READ_TOKEN:?set GRAFANA_READ_TOKEN}"
 max_age="${MAX_AGE_SECONDS:-300}"
 failed=0
 
-api() { curl -fsS --max-time 20 -H "authorization: Bearer $token" "$@"; }
+api() { curl -fsS --max-time 20 --retry 3 --retry-delay 5 -H "authorization: Bearer $token" "$@"; }
 
 uid=$(api "$url/api/datasources" | jq -r '[.[] | select(.type == "prometheus")] | (map(select(.isDefault)) + .)[0].uid // empty')
 [ -n "$uid" ] || { echo "FAIL  no Prometheus data source found" >&2; exit 1; }
