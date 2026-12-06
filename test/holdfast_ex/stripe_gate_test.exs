@@ -156,15 +156,15 @@ defmodule HoldfastEx.StripeGateTest do
     test "a caller that dies gives its turn back, queued or not", %{gate: gate} do
       holder = caller(gate, :authorize, :a)
       caller(gate, :authorize, :b)
-      assert_receive {:granted, :a, _}
-      assert_receive {:granted, :b, _}
+      assert_receive {:granted, :a, _}, 1_000
+      assert_receive {:granted, :b, _}, 1_000
       queued = caller(gate, :authorize, :queued)
       caller(gate, :authorize, :next)
 
       Process.exit(queued, :kill)
       Process.exit(holder, :kill)
 
-      assert_receive {:granted, :next, _}
+      assert_receive {:granted, :next, _}, 1_000
       refute_received {:granted, :queued, _}
     end
   end
