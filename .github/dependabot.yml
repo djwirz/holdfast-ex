@@ -1,0 +1,21 @@
+# One grouped pull request per ecosystem, once a month.
+# Dependabot does not read .tool-versions, so Elixir and OTP are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: mix
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      mix:
+        patterns:
+          - "*"
