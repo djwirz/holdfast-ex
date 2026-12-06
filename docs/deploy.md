@@ -154,6 +154,25 @@ Builds it, starts it as production would against a throwaway Postgres, and smoke
 scripts/image-smoke.sh
 ```
 
+## The scheduled smoke run
+Looked into on 2026-12-05, after three scheduled runs failed (2026-12-02 about 17:00 UTC, 12-03 about 18:44, 12-04 about 09:53) and the next ones passed.
+
+**What the logs show**
+- Every `scripts/smoke.sh` check passed in all three failed runs, endpoint by endpoint, including the health check, the auction list and the event stream. The run failed in the next step, "Metrics reach Grafana": `curl: (22) The requested URL returned error: 503`, about half a second into the step. That curl calls the Grafana stack's API (`scripts/metrics-check.sh`), not the node. So the 503 is Grafana's (or something in front of it), and the node was answering in the same seconds.
+- Railway kept no restart to blame. `railway deployment list` shows one live deployment since 2026-12-02 15:51 (-06:00), and the node's retained logs, from that start to now, hold a single container start, no shutdown, crash or out-of-memory line. The 12-03 and 12-04 failures fall inside that window. The 12-02 failure (about 11:00 -06:00) is before it, in the previous deployment, whose logs are gone, but its node checks passed too.
+- The scheduled runs do not come every 30 minutes. In four days GitHub started 7 scheduled runs (gaps of 7 to 26 hours between them), at times well off the `:07` and `:37` marks. GitHub is known to delay and drop scheduled runs under load, and a cron of `*/30` does not change that. 3 of 7 is therefore a rate over very few runs.
+
+**Not seen, and so not known**
+- Which of the two Grafana calls drew the 503: `curl -fsS` prints no address. [unverified] It was the first call in each, going by the half-second.
+- Why Grafana answered 503. [unverified] A brief outage or a rate limit on the free stack are guesses. Grafana's status history was not checked.
+- Why GitHub runs the schedule so seldom. [unverified] Load-based delay is the usual explanation.
+- The earlier "Railway restart or cold start" guess is not supported: nothing restarted, and Railway keeps the node running.
+
+**Chosen**
+- `scripts/metrics-check.sh` now retries each Grafana call (`--retry 3 --retry-delay 5`; curl treats 408, 429, 500, 502, 503 and 504 as transient). A real outage still fails the run after about 15 seconds. Nothing else changes: a retry on the node checks is not needed, since they never failed.
+- The schedule stays at every 30 minutes. It already runs about three times a day, relaxing it would only make that rarer, and a run costs nothing on a public repository. The comment in `smoke.yml` and the line in section 6 say "every half hour", which is the request, not what arrives.
+- If the failures continue after the retry, the next step is to log the Grafana address's path on failure, then ask Grafana's status page, not to loosen the check.
+
 ## Not confirmed
 Dashboard steps were read against the vendors' docs on 2026-12-01, not tried. Still unconfirmed:
 - That the `source.checkSuites` setting (Wait for CI) took effect. `rw config apply` reported success, but a later `rw config plan` still listed it as a pending change, and the service showed a waiting deployment. Look at Railway's service settings once, and at the deploy.
