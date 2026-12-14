@@ -4,6 +4,8 @@ defmodule HoldfastEx.StripeGateTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
+  import HoldfastEx.Test.DBCase, only: [eventually: 1]
+
   alias HoldfastEx.StripeGate
   alias HoldfastEx.StripeGate.Bucket
 
@@ -105,9 +107,9 @@ defmodule HoldfastEx.StripeGateTest do
 
   describe "the process" do
     setup do
-      # So slow a refill (a token in five seconds) that only the reserve can
-      # explain a cancel within one. The waits are generous for a loaded machine.
-      opts = [rate: 0.2, burst: 4, max_in_flight: 3, reserve_tokens: 1, reserve_in_flight: 1]
+      # So slow a refill (a token in 100 seconds) that only the reserve can
+      # explain a cancel within the 10 that `assert_receive` waits.
+      opts = [rate: 0.01, burst: 4, max_in_flight: 3, reserve_tokens: 1, reserve_in_flight: 1]
       %{gate: start_supervised!({StripeGate, opts})}
     end
 
@@ -126,42 +128,55 @@ defmodule HoldfastEx.StripeGateTest do
       end)
     end
 
+    # Waits until the gate has this many callers queued for a turn.
+    defp await_queued(gate, count) do
+      eventually(fn ->
+        callers = Map.values(:sys.get_state(gate).callers)
+        Enum.count(callers, &(&1 != :holding)) == count
+      end)
+    end
+
     test "a flood of bids never delays a cancel", %{gate: gate} do
       for n <- 1..200, do: caller(gate, :authorize, {:bid, n})
 
       # Bids take what isn't reserved and stop: two slots.
-      assert_receive {:granted, {:bid, _}, _}, 1_000
-      assert_receive {:granted, {:bid, _}, _}, 1_000
+      assert_receive {:granted, {:bid, _}, _}
+      assert_receive {:granted, {:bid, _}, _}
       refute_receive {:granted, {:bid, _}, _}, 50
 
       caller(gate, :cancel, :cancel)
-      assert_receive {:granted, :cancel, _}, 1_000
+      assert_receive {:granted, :cancel, _}
     end
 
     test "a waiting cancel goes before the bids queued ahead of it", %{gate: gate} do
       for n <- 1..10, do: caller(gate, :authorize, {:bid, n})
-      assert_receive {:granted, {:bid, _}, first}, 1_000
-      assert_receive {:granted, {:bid, _}, _}, 1_000
+      assert_receive {:granted, {:bid, _}, first}
+      assert_receive {:granted, {:bid, _}, _}
 
       # The third slot, then none: this cancel has to queue.
       caller(gate, :cancel, :first_cancel)
-      assert_receive {:granted, :first_cancel, _}, 1_000
+      assert_receive {:granted, :first_cancel, _}
       caller(gate, :cancel, :second_cancel)
       refute_receive {:granted, :second_cancel, _}, 50
 
       send(first, :done)
-      assert_receive {:granted, :second_cancel, _}, 1_000
+      assert_receive {:granted, :second_cancel, _}
     end
 
     test "a caller that dies gives its turn back, queued or not", %{gate: gate} do
+      # Each step waits for the gate, as spawned callers ask in no fixed order.
       holder = caller(gate, :authorize, :a)
       caller(gate, :authorize, :b)
       assert_receive {:granted, :a, _}
       assert_receive {:granted, :b, _}
       queued = caller(gate, :authorize, :queued)
+      await_queued(gate, 1)
       caller(gate, :authorize, :next)
+      await_queued(gate, 2)
 
+      # Gone before a slot frees, or it could take the turn and the last token.
       Process.exit(queued, :kill)
+      await_queued(gate, 1)
       Process.exit(holder, :kill)
 
       assert_receive {:granted, :next, _}

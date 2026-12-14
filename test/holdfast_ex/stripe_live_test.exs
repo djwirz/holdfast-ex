@@ -151,7 +151,7 @@ defmodule HoldfastEx.StripeLiveTest do
     assert {first.status, second.status} == {:accepted, :accepted}
 
     HoldKeeper.run(Stripe)
-    eventually(fn -> count(auction, Event.AuctionClosed) == 1 end, 2_000)
+    eventually(fn -> count(auction, Event.AuctionClosed) == 1 end, 30_000)
     HoldKeeper.run(Stripe)
 
     assert count(auction, Event.CaptureSucceeded) == 1
