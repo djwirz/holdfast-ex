@@ -89,12 +89,19 @@ defmodule HoldfastEx.Test.DBCase do
     pid
   end
 
-  @doc "Retries until `fun` returns something truthy."
-  def eventually(fun, tries \\ 300) do
+  @doc """
+  Retries until `fun` returns something truthy, for `patience_ms`. By the clock
+  and not a number of tries: on a busy machine each sleep can take far longer
+  than asked, and the test would time out before saying what never happened.
+  """
+  def eventually(fun, patience_ms \\ 10_000),
+    do: retry(fun, System.monotonic_time(:millisecond) + patience_ms)
+
+  defp retry(fun, until) do
     cond do
       value = fun.() -> value
-      tries == 0 -> raise "it never happened"
-      true -> Process.sleep(10) && eventually(fun, tries - 1)
+      System.monotonic_time(:millisecond) >= until -> raise "it never happened"
+      true -> Process.sleep(10) && retry(fun, until)
     end
   end
 

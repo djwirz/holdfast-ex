@@ -66,7 +66,8 @@ defmodule HoldfastEx.SSETest do
   end
 
   test "a snapshot first, then each accept and the close, in order", %{base: base} do
-    id = open_auction(600)
+    # Long enough that both bids beat the close on a busy machine.
+    id = open_auction(5_000)
     cookie = sign_in(base, "ann")
     stream = open_stream(base, id, cookie: cookie)
 

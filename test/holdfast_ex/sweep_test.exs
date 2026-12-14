@@ -21,9 +21,14 @@ defmodule HoldfastEx.SweepTest do
   end
 
   test "a closed auction with a bid still unresolved is started again (ADR 0015)" do
-    id = open_auction(200)
+    # The bid has to get in before the close: a late one is rejected there and
+    # then, and there'd be nothing unresolved to find.
+    id = open_auction(3_000)
     Memory.pause()
-    {:ok, %{id: bid_id}} = Auctions.place_bid(id, offer("ann", 500), deadline_ms: 20)
+
+    assert {:ok, %{id: bid_id, status: :pending}} =
+             Auctions.place_bid(id, offer("ann", 500), deadline_ms: 20)
+
     eventually(fn -> count(id, Event.AuctionClosed) == 1 end)
     # Closed with no winner, and the node goes away with the bid in flight.
     stop_auctions()
@@ -40,7 +45,7 @@ defmodule HoldfastEx.SweepTest do
     [{supervisor, _}] = Registry.lookup(HoldfastEx.Registry, {:supervisor, id})
     monitor = Process.monitor(supervisor)
 
-    assert_receive {:DOWN, ^monitor, :process, ^supervisor, :shutdown}, 2_000
+    assert_receive {:DOWN, ^monitor, :process, ^supervisor, :shutdown}
     assert count(id, Event.AuctionClosed) == 1
 
     :ok = Sweep.run()
@@ -54,7 +59,7 @@ defmodule HoldfastEx.SweepTest do
 
   test "neither an open auction nor one with a winner to capture idles out" do
     open = open_auction(60_000, idle_timeout_ms: 20)
-    won = open_auction(300, idle_timeout_ms: 20)
+    won = open_auction(3_000, idle_timeout_ms: 20)
     {:ok, %{status: :accepted}} = Auctions.place_bid(won, offer("ann", 500))
     servers = [server(open), server(won)]
     eventually(fn -> count(won, Event.AuctionClosed) == 1 end)

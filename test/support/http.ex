@@ -137,7 +137,7 @@ defmodule HoldfastEx.Test.HTTP do
     do: read_exactly(socket, data <> recv!(socket), length)
 
   defp recv!(socket) do
-    {:ok, data} = :gen_tcp.recv(socket, 0, 2_000)
+    {:ok, data} = :gen_tcp.recv(socket, 0, 10_000)
     data
   end
 
@@ -145,7 +145,7 @@ defmodule HoldfastEx.Test.HTTP do
   The next block of the stream, as a map of its fields (`data` decoded), and the
   stream after it. A comment is `%{comment: text}`. nil if none arrives in time.
   """
-  def next_block(stream, timeout \\ 2_000) do
+  def next_block(stream, timeout \\ 10_000) do
     case String.split(stream.buffer, "\n\n", parts: 2) do
       [block, rest] ->
         {parse(block), %{stream | buffer: rest}}

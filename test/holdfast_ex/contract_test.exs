@@ -210,6 +210,9 @@ defmodule HoldfastEx.ContractTest do
       id = open_auction()
       server(id)
       stop_auctions()
+      # The server also broadcast its copy. Let that arrive first, or it can come
+      # after the delete and put the copy back.
+      _ = :sys.get_state(Snapshots)
       Snapshots.delete(id)
 
       assert request(base, :get, "/api/auctions/#{id}").status == 200
