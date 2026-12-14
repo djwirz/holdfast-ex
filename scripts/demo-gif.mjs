@@ -1,6 +1,6 @@
 // Records the README's GIF: two people in two browsers bid against each other, and
-// each sees every change live. Holdfast's page, driven the way Holdfast's own bid-war
-// test drives it (vendor/holdfast/e2e/bid-war.spec.ts), frames joined side by side.
+// each sees every change live. holdfast-web's page, driven the way its own bid-war
+// test drives it, frames joined side by side.
 //
 //   scripts/demo-gif.sh            starts a node and the fake, then runs this
 //
@@ -10,7 +10,7 @@
 //   npm i --prefix tmp/demo-gif playwright-core@1.65.2 gifenc@1.0.3 pngjs@7.0.0
 //   npx --prefix tmp/demo-gif playwright-core install chromium
 //
-// Environment: BASE (default http://localhost:3000), AUCTION (the id to bid on),
+// Environment: BASE (default http://localhost:8081), AUCTION (the id to bid on),
 // OUT (default docs/img/demo.gif), FRAMES (a directory to also write each frame to
 // as a PNG, to look at).
 import { createRequire } from 'node:module';
@@ -21,7 +21,7 @@ const { chromium } = require('playwright-core');
 const { GIFEncoder, quantize, applyPalette } = require('gifenc');
 const { PNG } = require('pngjs');
 
-const BASE = process.env.BASE ?? 'http://localhost:3000';
+const BASE = process.env.BASE ?? 'http://localhost:8081';
 const AUCTION = process.env.AUCTION;
 const OUT = process.env.OUT ?? 'docs/img/demo.gif';
 if (!AUCTION) throw new Error('set AUCTION to the auction id');

@@ -14,7 +14,7 @@
 # With CHAOS the checker alone decides: requests cut off by the harm done are
 # reported, and k6's own thresholds can't hold.
 #
-# Needs Postgres (docker compose up -d), Docker, and scripts/fetch-page.sh
+# Needs Postgres (docker compose up -d), Docker, and scripts/fetch-holdfast.sh
 # --no-build run once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -42,7 +42,7 @@ case "$CHAOS" in
   kill | split) [ "$NODES" = 2 ] || { echo "CHAOS needs two nodes" >&2; exit 1; } ;;
   *) echo "CHAOS is none, kill or split" >&2; exit 1 ;;
 esac
-[ -f "$STORM" ] || { echo "run scripts/fetch-page.sh --no-build first" >&2; exit 1; }
+[ -f "$STORM" ] || { echo "run scripts/fetch-holdfast.sh first" >&2; exit 1; }
 for port in "$PORT" "$((PORT + 1))" "$((PORT + 2))" "$FAKE_PORT"; do
   if curl -s -o /dev/null "http://localhost:$port/"; then
     echo "something is already listening on port $port" >&2

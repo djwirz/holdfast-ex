@@ -52,7 +52,7 @@ One section per alert (spec §8, acceptance criterion 6). The first three come f
 ## Drills
 Each alert is fired once on purpose, from local nodes against Holdfast's shared fake, with `DEPLOYMENT_ENVIRONMENT=drill`: `scripts/drill.sh` starts one node and one fake for each, causes the fault, and waits until Grafana reports the rule as Alerting for that node (the alert emails the contact point). The budget alert is fired by lowering Railway's alert threshold below current usage, once. No fault switch exists in this service.
 
-`scripts/drill.sh` reads the stack's address and a service account token from `.env.local`, and the OTLP endpoint and header from `.env.railway`, in the main checkout, and prints none of them. It needs Postgres, and `scripts/fetch-page.sh --no-build` run once.
+`scripts/drill.sh` reads the stack's address and a service account token from `.env.local`, and the OTLP endpoint and header from `.env.railway`, in the main checkout, and prints none of them. It needs Postgres, and `scripts/fetch-holdfast.sh` run once.
 
 | Alert | How it is fired | Fired |
 |---|---|---|

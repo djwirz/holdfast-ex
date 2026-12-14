@@ -378,31 +378,36 @@ defmodule HoldfastEx.ContractTest do
       error(request(base, :post, "/api/stripe/webhook", origin: nil), 404, "not_found")
       error(request(base, :post, "/api/me/card/setup"), 404, "not_found")
       error(request(base, :post, "/anything"), 404, "not_found")
-      error(request(base, :get, "/"), 404, "not_found")
     end
 
-    test "serves the built page, and its shell for page routes", %{base: base} do
-      dir = Path.join(System.tmp_dir!(), "holdfast-page-#{System.unique_integer([:positive])}")
-      File.mkdir_p!(Path.join(dir, "assets"))
-      File.write!(Path.join(dir, "index.html"), "<div id=root></div>")
-      File.write!(Path.join(dir, "assets/app-abc.js"), "1")
-      on_exit(fn -> File.rm_rf!(dir) end)
-      Application.put_env(:holdfast_ex, :web_dist, dir)
-      on_exit(fn -> Application.put_env(:holdfast_ex, :web_dist, nil) end)
+    test "page routes go to the app's origin, path and query kept", %{base: base} do
+      own = Application.fetch_env!(:holdfast_ex, :app_origin)
+      on_exit(fn -> Application.put_env(:holdfast_ex, :app_origin, own) end)
+      Application.put_env(:holdfast_ex, :app_origin, "https://page.example")
 
-      for path <- ["/", "/auctions/#{Ecto.UUID.generate()}", "/index.html"] do
-        response = request(base, :get, path)
-        assert response.status == 200
-        assert response.body == "<div id=root></div>"
-        assert response.headers["cache-control"] == "no-cache"
+      for path <- ["/", "/auctions/#{Ecto.UUID.generate()}?from=old", "//elsewhere.example/x"] do
+        for method <- [:get, :head] do
+          response = request(base, method, path)
+          assert response.status == 302
+          assert response.headers["location"] == "https://page.example" <> path
+          assert response.headers["cache-control"] == "no-store"
+        end
       end
 
-      asset = request(base, :get, "/assets/app-abc.js")
-      assert asset.status == 200
-      assert asset.headers["cache-control"] =~ "immutable"
-      assert request(base, :head, "/").status == 200
       error(request(base, :get, "/api/nothing"), 404, "not_found")
-      assert request(base, :get, "/../mix.exs").body == "<div id=root></div>"
+    end
+
+    test "no redirect when the app's origin is this node", %{base: base} do
+      own = Application.fetch_env!(:holdfast_ex, :app_origin)
+      on_exit(fn -> Application.put_env(:holdfast_ex, :app_origin, own) end)
+      Application.put_env(:holdfast_ex, :app_origin, base)
+
+      error(request(base, :get, "/"), 404, "not_found")
+
+      # As behind the host's TLS edge: an https origin, and a Host with no port.
+      Application.put_env(:holdfast_ex, :app_origin, "https://node.example")
+      conn = Router.call(Plug.Test.conn(:get, "http://node.example/"), Router.init([]))
+      assert conn.status == 404
     end
 
     test "a lost database is a 503 with nothing internal in it" do

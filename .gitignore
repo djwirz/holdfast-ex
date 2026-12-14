@@ -12,7 +12,7 @@ erl_crash.dump
 /tmp/
 /priv/plts/
 *.log
-# Holdfast's page and storm, fetched from a pinned commit (decisions log, Q-R2)
+# Holdfast's fake and storm, fetched from a pinned commit (decisions log, Q-R2)
 /vendor/holdfast/
 
 # Railway's SDK for .railway/railway.ts, installed by hand (docs/deploy.md)

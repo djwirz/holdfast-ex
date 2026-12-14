@@ -1,6 +1,6 @@
 # Deploying the demo
 
-One node and Postgres on Railway (ADR 0021), traces and metrics to Grafana Cloud (ADR 0022), Stripe test mode only. The demo shares Holdfast's Stripe test environment, GitHub OAuth app and Grafana stack (decisions-log Q53), so most of the values already exist. What is left for you is a short list of things only you can make. Secrets go into Railway's variables or your git-ignored `.env.*` files, never into the repo, chat, logs or PR text.
+One node, the UI service in front of it (ADR 0023) and Postgres on Railway (ADR 0021), traces and metrics to Grafana Cloud (ADR 0022), Stripe test mode only. The demo shares Holdfast's Stripe test environment, GitHub OAuth app and Grafana stack (decisions-log Q53), so most of the values already exist. What is left for you is a short list of things only you can make. Secrets go into Railway's variables or your git-ignored `.env.*` files, never into the repo, chat, logs or PR text.
 
 ## What is already done
 
@@ -141,7 +141,7 @@ STREAM_SECONDS=960 scripts/smoke.sh https://<domain>
 
 ## The UI service
 
-[holdfast-web](https://github.com/djwirz/holdfast-web) serves the page and forwards `/api/*` to the node over the private network (ADR 0023). It is declared in `.railway/railway.ts`; merging that creates nothing, the steps below do. It is one more small service on the bill, so it is yours to start. Until the cutover the node still serves its own page and the live demo doesn't change.
+[holdfast-web](https://github.com/djwirz/holdfast-web) serves the page and forwards `/api/*` to the node over the private network (ADR 0023). It is declared in `.railway/railway.ts`; merging that creates nothing, the steps below do. It is one more small service on the bill, so it is yours to start. It was created and cut over on 2026-12-14, and the demo's address is https://holdfast-web-production-aa99a8ad.up.railway.app. The node serves no page. The steps are kept for doing it again; on a new project, `APP_ORIGIN` in the sections above ends up as the UI's origin, while the webhook and `SMOKE_API_URL` stay on the node's.
 
 Run these from a linked checkout of `main`, with `rw` as in step 5. `<node>` is the node's public origin, `<ui>` the new one.
 
@@ -199,7 +199,7 @@ gh variable set SMOKE_URL --body "<ui>" --repo djwirz/holdfast-ex
 
 3. Run `API_URL=<node> scripts/smoke.sh <ui>`, then in a browser sign in on the UI, save the test card and bid. Everyone signs in again, since cookies belong to one origin. The Stripe webhook stays on the node's domain.
 
-**Rolling back**, while the node still serves its page: set `APP_ORIGIN` back to the node's origin, set `SMOKE_URL` back to it and delete `SMOKE_API_URL`.
+**Rolling back:** the node has no page to fall back to. For a bad UI release, see below. To go back to one service, first revert the change that removed the page, then point `APP_ORIGIN`, `SMOKE_URL` and the GitHub callback at the node's origin again and delete `SMOKE_API_URL`.
 
 **A UI release** deploys from holdfast-web's `main`. A merge there hasn't always started a deploy, and our deploy workflow can't see that repository, so look after the first one and deploy by hand if needed:
 

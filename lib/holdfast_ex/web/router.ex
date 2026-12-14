@@ -18,7 +18,6 @@ defmodule HoldfastEx.Web.Router do
   alias HoldfastEx.RateLimit
   alias HoldfastEx.Trace
   alias HoldfastEx.Web.GitHub
-  alias HoldfastEx.Web.Page
   alias HoldfastEx.Web.SSE
   alias HoldfastEx.Web.StripeSignature
 
@@ -32,7 +31,6 @@ defmodule HoldfastEx.Web.Router do
 
   # In every log line this request's process writes.
   plug(Plug.RequestId)
-  plug(:page_files)
   plug(Plug.Head)
   plug(:check_origin)
   plug(:match)
@@ -180,12 +178,12 @@ defmodule HoldfastEx.Web.Router do
     end
   end
 
-  # Page routes such as /auctions/:id belong to the page. Anything under /api
-  # stays a JSON 404.
+  # The page is holdfast-web's, on the app's origin (ADR 0023), so a visit here
+  # is sent there. Anything under /api stays a JSON 404.
   get "/*path" do
     case path do
       ["api" | _] -> not_found(conn)
-      _ -> Page.index(conn) || not_found(conn)
+      _ -> to_page(conn)
     end
   end
 
@@ -313,6 +311,27 @@ defmodule HoldfastEx.Web.Router do
 
   defp hurry(_event), do: :ok
 
+  # -- the page --------------------------------------------------------------
+
+  # When the app's origin is this node, there is no page to send anyone to, and a
+  # redirect would come straight back.
+  defp to_page(conn) do
+    origin = env(:app_origin)
+
+    if this_node?(conn, URI.parse(origin)) do
+      not_found(conn)
+    else
+      query = if conn.query_string == "", do: "", else: "?" <> conn.query_string
+      redirect(conn, origin <> conn.request_path <> query)
+    end
+  end
+
+  # Behind the host's proxy TLS has ended, so a request with no port in its Host
+  # shows its scheme's default, whatever the origin's is.
+  defp this_node?(conn, %URI{host: host, port: port}) do
+    conn.host == host and conn.port in [port, URI.default_port(Atom.to_string(conn.scheme))]
+  end
+
   # -- sign-in ---------------------------------------------------------------
 
   # The state and the PKCE verifier wait in a cookie for GitHub to send the
@@ -429,8 +448,6 @@ defmodule HoldfastEx.Web.Router do
   end
 
   # -- plugs and helpers -----------------------------------------------------
-
-  defp page_files(conn, _opts), do: Page.static(conn)
 
   # State changes only from our own origin (spec §9). Compared with the configured
   # origin, never the request's Host.

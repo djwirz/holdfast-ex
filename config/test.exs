@@ -20,8 +20,7 @@ config :holdfast_ex,
     reserve_in_flight: 2,
     recovery_ms: 100
   ],
-  stripe_secret_key: "sk_test_stubbed",
-  web_dist: nil
+  stripe_secret_key: "sk_test_stubbed"
 
 config :logger, level: :warning
 
