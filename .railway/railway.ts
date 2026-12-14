@@ -17,8 +17,19 @@ export default defineRailway(() => {
     replicas: { "us-west2": 1 },
   });
 
+  // The page (ADR 0023): holdfast-web's image, which forwards /api/* to the node
+  // over the private network. It holds no state. Its variables are set by hand
+  // like the node's (docs/deploy.md).
+  const holdfastWeb = service("holdfast-web", {
+    source: github("djwirz/holdfast-web", { branch: "main", checkSuites: true, upstreamUrl: "https://github.com/djwirz/holdfast-web" }),
+    build: { buildEnvironment: "V3", builder: "DOCKERFILE", dockerfilePath: "Dockerfile.web" },
+    // Its own health, so deploying it doesn't need the node up.
+    healthcheck: "/_ui/healthz",
+    replicas: { "us-west2": 1 },
+  });
+
   return project("welcoming-growth", {
     variables: { managed: false },
-    resources: [Postgres, holdfastEx, postgresVolume],
+    resources: [Postgres, holdfastEx, holdfastWeb, postgresVolume],
   });
 });

@@ -4,6 +4,8 @@
 #
 #   scripts/smoke.sh https://<domain>
 #
+# API_URL is the node's own address when <domain> is the UI in front of it (ADR
+# 0023): the UI forwards only /api/*, so the health check goes to the node.
 # ORIGIN is the app's configured origin, if it differs from the address (a local
 # image). STREAM_SECONDS=960 also holds one event stream that long and reports
 # when it ended, for the host's limit on a request's duration.
@@ -12,6 +14,8 @@ set -euo pipefail
 base="${1:-${SMOKE_URL:-}}"
 [ -n "$base" ] || { echo "usage: scripts/smoke.sh https://<domain>" >&2; exit 2; }
 base="${base%/}"
+api="${API_URL:-$base}"
+api="${api%/}"
 origin="${ORIGIN:-$base}"
 body=$(mktemp)
 headers=$(mktemp)
@@ -41,7 +45,7 @@ has() { # NAME TEXT: the last body holds TEXT
   if grep -qF -- "$2" "$body"; then pass "$1"; else fail "$1"; fi
 }
 
-expect "health check" 200 GET /healthz
+base=$api expect "health check" 200 GET /healthz
 expect "config" 200 GET /api/config
 has "GitHub sign-in is offered" '"githubSignIn":true'
 has "dev sign-in is off" '"devSignIn":false'
