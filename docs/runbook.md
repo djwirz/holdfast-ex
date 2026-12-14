@@ -1,6 +1,6 @@
 # Runbook
 
-One section per alert (spec §8, acceptance criterion 6). The first three come from Grafana, from the rules in [ops/alerts.json](../ops/alerts.json); the budget alert is Railway's own email.
+One section per alert (spec §8, acceptance criterion 6). The first four come from Grafana, from the rules in [ops/alerts.json](../ops/alerts.json); the budget alert is Railway's own email.
 
 ## Where to look
 - **Alerts** name the node (`instance`) and where it runs (`deployment_environment`: `production`, `drill` or `local`).

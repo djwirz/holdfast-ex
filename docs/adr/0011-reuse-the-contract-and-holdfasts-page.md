@@ -1,7 +1,7 @@
 # 11. Keep Holdfast's contract and serve its page; LiveView later
 
 Date: 2026-11-23
-Status: Accepted
+Status: Accepted. Building and serving Holdfast's page superseded by 23
 
 ## Context
 The project needs a browser page for the demo, and a stable black-box contract so the later `holdfast-bench` can compare the two systems. Dan chose to reuse Holdfast's React page against the same contract first, with LiveView as a later milestone (decisions log). The Holdfast repo is read-only from here.

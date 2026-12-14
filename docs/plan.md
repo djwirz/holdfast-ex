@@ -2,6 +2,8 @@
 
 One pull request per slice, after the spec (PR #1). Each slice starts in plan mode, and names the invariant, failure mode (spec §7) or acceptance criterion (spec §11) that each new thing exists for. Estimates are in words (build-plan ROADMAP: three to five days in all).
 
+Slices 1 to 8 are built. Each section reads as it was planned: slice 8 replaced slice 3's building and serving of Holdfast's page.
+
 ## 1. Foundation and the pure core
 - **Proves:** invariants 1, 2, 3 and 5 on paper. For random interleavings and crash points, every log the core can produce satisfies them.
 - **What it builds:**

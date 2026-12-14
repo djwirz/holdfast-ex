@@ -1,6 +1,6 @@
 # Deploying the demo
 
-One node, the UI service in front of it (ADR 0023) and Postgres on Railway (ADR 0021), traces and metrics to Grafana Cloud (ADR 0022), Stripe test mode only. The demo shares Holdfast's Stripe test environment, GitHub OAuth app and Grafana stack (decisions-log Q53), so most of the values already exist. What is left for you is a short list of things only you can make. Secrets go into Railway's variables or your git-ignored `.env.*` files, never into the repo, chat, logs or PR text.
+One node, the UI service in front of it (ADR 0023) and Postgres on Railway (ADR 0021), traces and metrics to Grafana Cloud (ADR 0022), Stripe test mode only. The demo shares Holdfast's Stripe test environment, GitHub OAuth app and Grafana stack (decisions-log Q53), so most of the values already exist. This project's deploy is done; the steps are kept for doing it again, with a short list of things only you can make. Secrets go into Railway's variables or your git-ignored `.env.*` files, never into the repo, chat, logs or PR text.
 
 ## What is already done
 
@@ -124,16 +124,16 @@ Railway sets `PORT`. The image sets the rest. Check the **Variables** tab once t
 gh variable set SMOKE_URL --body "https://<domain>" --repo djwirz/holdfast-ex
 ```
 
-Run the smoke check by hand too, from the repository root:
+Run the smoke check by hand too, from the repository root. It expects the page at the address it is given, so on a new project do [the UI service](#the-ui-service) first, then give it the UI's address and the node's:
 
 ```bash
-scripts/smoke.sh https://<domain>
+API_URL=<node> scripts/smoke.sh <ui>
 ```
 
 2. Hold one event stream past Railway's fifteen-minute limit on a request. It should end, and a browser's `EventSource` then reconnects and resumes with `Last-Event-ID`:
 
 ```bash
-STREAM_SECONDS=960 scripts/smoke.sh https://<domain>
+STREAM_SECONDS=960 API_URL=<node> scripts/smoke.sh <ui>
 ```
 
 3. By hand, in a browser: sign in with GitHub, save the test card, bid, and outbid yourself from a second account or let the auction end. In Stripe, under Payments, find the payments with holdfast-ex's metadata: one hold per bid, the outbid one canceled, the winner's captured. In Workbench → Webhooks, check that the deliveries to your new destination were answered `200`.
@@ -216,6 +216,14 @@ For a bad UI release, redeploy an earlier deployment of `holdfast-web` in Railwa
 - **Roll back:** Railway → Deployments → an earlier one → Redeploy. A migration isn't undone, so migrations should keep the previous code working.
 - **A redeploy** runs the old and new node together for a moment, unclustered. The sequence constraint is what makes that safe (ADR 0005).
 - **Over budget:** the email arrives first. At the hard limit Railway stops the services.
+
+## While the project is on ice
+Put on ice on 2026-12-14. The demo stays up, and these keep running without anyone:
+
+- **Cost.** Railway bills the node, the UI and Postgres, under the $10 hard limit (ADR 0021).
+- **The scheduled smoke run** emails the repository owner when it fails. GitHub turns off the schedules of a public repository after 60 days without activity, after which nothing checks the demo from outside; the Grafana alerts still run.
+- **Dependabot** opens pull requests monthly. Merging one deploys the node.
+- **Advisories.** Nothing watches for them on locked packages (decisions log, Q62). `mix hex.audit` by hand is the check.
 
 ## Trying the image locally
 Builds it, starts it as production would against a throwaway Postgres, and smoke-tests it, directly and through holdfast-web's image (`scripts/ui-image.sh`). The building fetches sources and base images; the running containers send nothing out:
