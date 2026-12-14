@@ -13,7 +13,7 @@ Two bidders in two browsers, against a local node and Holdfast's payment fake. `
 **Status:** built and deployed on Railway, one node with Postgres, with traces and metrics in Grafana Cloud. The pure core with its property tests, the event log, one supervised process per auction, the HTTP and SSE contract (Holdfast's page and storm run against it unchanged), payments (Stripe test mode, the rate gate, the loop that releases holds and captures winners), two clustered nodes that survive one dying or the two being split, GitHub sign-in, alerts with a runbook, and deploys from CI. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). How it was built and what went wrong: [docs/case-study.md](docs/case-study.md). Stripe test mode and synthetic data only.
 
 ## The Holdfast family
-One problem, that a bid counts only once a card hold covers it, solved twice behind one HTTP and SSE contract and one page, and recorded from outside. Stripe test mode and synthetic data throughout.
+One problem, that a bid counts only once a card hold covers it, solved twice behind one HTTP and SSE contract and one page, and recorded from outside. No real money and only synthetic data throughout.
 
 | Repo | What it is | See it |
 |---|---|---|
