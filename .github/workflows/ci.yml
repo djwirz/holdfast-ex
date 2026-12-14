@@ -89,7 +89,7 @@ jobs:
             deps
             _build
           key: storm-${{ runner.os }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock') }}
-      - run: scripts/fetch-page.sh --no-build
+      - run: scripts/fetch-holdfast.sh
       - run: mix deps.get --check-locked
       - run: mix test --only shared_fake
         env:
@@ -105,18 +105,6 @@ jobs:
       - name: Node logs, if the storm failed
         if: failure()
         run: tail -n 200 tmp/storm/*.hf?.log || true
-
-  # The page is Holdfast's, built from the pinned commit (ADR 0011).
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-      - run: npm install -g pnpm@12.21.0
-      - run: scripts/fetch-page.sh
 
   # The release image, started as production would be, and smoke-tested.
   image:

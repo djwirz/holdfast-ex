@@ -57,8 +57,6 @@ config :holdfast_ex,
   # {requests, per milliseconds}: bids per user, sign-ins per address.
   bid_rate_limit: {10, 10_000},
   auth_rate_limit: {20, 60_000},
-  # Holdfast's page, as scripts/fetch-page.sh builds it. Served if it's there.
-  web_dist: Path.expand("../vendor/holdfast/web/dist", __DIR__),
   sse_heartbeat_ms: 15_000,
   sse_poll_ms: 10_000,
   # How often the pending bids are counted from the log, for the metrics.

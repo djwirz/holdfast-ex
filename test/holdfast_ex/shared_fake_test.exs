@@ -3,7 +3,7 @@ defmodule HoldfastEx.SharedFakeTest do
   The `HttpFake` adapter against Holdfast's shared fake, run as a black box with
   the failures it can inject over HTTP (spec §10).
 
-  Needs the pinned Holdfast (`scripts/fetch-page.sh --no-build`) and Node 26:
+  Needs the pinned Holdfast (`scripts/fetch-holdfast.sh`) and Node 26:
 
       fnm exec --using 26 mix test --only shared_fake
   """

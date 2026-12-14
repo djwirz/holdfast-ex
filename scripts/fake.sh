@@ -3,12 +3,12 @@
 # node at it with FAKE_PAYMENTS_URL=http://localhost:4010. Its FAKE_* settings
 # (latency, declines, lost responses, server errors, cancel faults) pass through.
 #
-# Needs Node 26 or later (or fnm with it) and scripts/fetch-page.sh --no-build.
+# Needs Node 26 or later (or fnm with it) and scripts/fetch-holdfast.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SCRIPT=vendor/holdfast/server/src/payments/fake-server.ts
-[ -f "$SCRIPT" ] || { echo "run scripts/fetch-page.sh --no-build first" >&2; exit 1; }
+[ -f "$SCRIPT" ] || { echo "run scripts/fetch-holdfast.sh first" >&2; exit 1; }
 
 NODE=node
 # `fnm exec` would stay as the parent, and killing it would leave Node running. So

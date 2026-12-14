@@ -11,7 +11,7 @@
 # DRILL_WAIT seconds, default 900) and prints one line per drill. Exits 1 if one
 # didn't fire.
 #
-# Needs Postgres (docker compose up -d) and scripts/fetch-page.sh --no-build. It
+# Needs Postgres (docker compose up -d) and scripts/fetch-holdfast.sh. It
 # reads only OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS from
 # .env.railway, and GRAFANA_URL and GRAFANA_TOKEN from .env.local, of the main
 # checkout (never DATABASE_URL, which is the deployed one), and prints none of

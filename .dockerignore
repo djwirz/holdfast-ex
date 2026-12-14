@@ -6,4 +6,3 @@
 !config/runtime.exs
 !lib
 !priv/repo
-!scripts/fetch-page.sh

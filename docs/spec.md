@@ -1,6 +1,6 @@
 # holdfast-ex: spec
 
-Status: Accepted in PR #1, revised 2026-11-29 · Date: 2026-11-23 · Owner: Dan
+Status: Accepted in PR #1, revised 2026-12-14 · Date: 2026-11-23 · Owner: Dan
 
 ## 1. Problem
 
@@ -49,7 +49,7 @@ It shows Elixir and OTP used for what they're for: processes as the unit of cons
 - **Shape:** seven thin PRs after this one, local-first. The first five never deploy. See [plan.md](plan.md).
 - **If time runs short, cut in this order.** The project exists to prove three things: every accepted bid is covered by a hold, a crash at any step loses nothing and leaks nothing, and it's live and traceable. Cut what proves none of those first:
   1. Soft close.
-  2. Serving Holdfast's page. The contract tests and the storm still run without it.
+  2. The demo page. The contract tests and the storm still run without it.
   3. The two-node local demo. The design for N nodes stays, and the sequence guard still covers deploys.
 
   **Never cut:**
@@ -64,7 +64,7 @@ It shows Elixir and OTP used for what they're for: processes as the unit of cons
 ## 4. Architecture
 
 ```
- client (Holdfast's React page, k6, tests)       node (Elixir/OTP, Plug + Bandit)                       external
+ client (holdfast-web's page, k6, tests)            node (Elixir/OTP, Plug + Bandit)                       external
  ─────────────────────────────────────────       ──────────────────────────────────                     ────────
  POST /api/auctions/:id/bids ──────────────▶ Plug router ── GenServer.call(deadline) ──┐
  GET  /api/bids/:id                                                                     ▼
@@ -147,7 +147,7 @@ Transient Stripe outcomes are not events: a bid with `bid_placed` and no outcome
 
 ## 6. Interfaces: the contract
 
-The HTTP and SSE contract is Holdfast's, kept stable so Holdfast's page and k6 storm run unchanged and a comparison stays possible. Its sources are Holdfast's spec §6, its `load/storm.ts` and its page, read at the pinned commit (decisions log, Q-R2). Where the spec there says less than the page and the storm need, this section records what those two clients need. They were re-read at slice 3.
+The HTTP and SSE contract is Holdfast's, kept stable so its page (now [holdfast-web](https://github.com/djwirz/holdfast-web)) and k6 storm run unchanged and a comparison stays possible. Its sources are Holdfast's spec §6, its `load/storm.ts` and its page, read at the pinned commit (decisions log, Q-R2). Where the spec there says less than the page and the storm need, this section records what those two clients need. They were re-read at slice 3.
 
 **Origin:** every request other than `GET` and `HEAD` must carry the app's configured origin, or gets `403`. The one exception is `POST /api/stripe/webhook`, which is verified by its signature.
 
@@ -201,7 +201,7 @@ A retry with the same key and amount returns the same bid as it stands now. A bi
 
 **For the host, outside the contract:** `GET /healthz` is `200` once the node can reach its database.
 
-**Pages:** the node serves the built page, and a `GET` for a page route such as `/auctions/:id` gets `index.html`. Unknown paths under `/api/` stay JSON `404`s.
+**Pages:** the node serves no page (ADR 0023). The page is holdfast-web's image on the app's origin, which forwards `/api/*` here, so the browser sees one origin. A `GET` or `HEAD` here for anything outside `/api` gets a `302` to the same path and query on the app's origin, or a `404` when that origin is this node. Unknown paths under `/api/` stay JSON `404`s.
 
 **Public identity:** per-auction aliases (an HMAC of user and auction), never user ids or logins.
 
@@ -306,10 +306,10 @@ And the design rule they rest on, tested directly:
 - **CI on every PR:** `mix format --check-formatted`, compile with warnings as errors, Credo, Dialyzer, unit, property, integration and contract tests, the short storm with the checker, gitleaks.
 
 ### Local development
-`docker compose up` brings up Postgres. `scripts/fake.sh` runs Holdfast's shared Stripe fake from the pinned commit with Node, and `FAKE_PAYMENTS_URL` points a node at it. `mix run --no-halt` runs one node. `scripts/storm.sh` starts two named nodes that cluster locally, behind `scripts/proxy.exs`, with distribution kept on loopback. Holdfast's page is built from a pinned Holdfast commit and served by the node (decisions log, Q-R2).
+`docker compose up` brings up Postgres. `scripts/fake.sh` runs Holdfast's shared Stripe fake from the pinned commit with Node, and `FAKE_PAYMENTS_URL` points a node at it. `mix run --no-halt` runs one node. `scripts/storm.sh` starts two named nodes that cluster locally, behind `scripts/proxy.exs`, with distribution kept on loopback. The page is holdfast-web's image, built at a pinned commit (`scripts/ui-image.sh`) and run in front of the node (ADR 0023).
 
 ## 11. Acceptance criteria (v1 "done", depth 3)
-1. **Live demo:** deployed on one node. Two people in two browsers on Holdfast's page bid against each other and see updates live. In real test mode, holds appear and are released in the Stripe dashboard, and the winner is captured. A GIF is in the README.
+1. **Live demo:** deployed on one node. Two people in two browsers on holdfast-web's page bid against each other and see updates live. In real test mode, holds appear and are released in the Stripe dashboard, and the winner is captured. A GIF is in the README.
 2. **Correct:** the property tests run in CI with crash points, and the k6 storm through two clustered local nodes shows zero violations. The README gives the throughput in words, under Stripe's sandbox limit, with its spread. It isn't a comparison.
 3. **Recovers:** a recorded run where a node is killed mid-storm and the checker still passes.
 4. **Tests and CI:** every automated category in §10 runs on each PR. Deploys happen only from `main`.

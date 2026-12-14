@@ -10,7 +10,6 @@ if config_env() != :test do
   end
 
   if origin = System.get_env("APP_ORIGIN"), do: config(:holdfast_ex, app_origin: origin)
-  if dir = System.get_env("WEB_DIST"), do: config(:holdfast_ex, web_dist: dir)
 
   if max = System.get_env("BID_RATE_LIMIT") do
     config :holdfast_ex, bid_rate_limit: {String.to_integer(max), 10_000}

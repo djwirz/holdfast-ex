@@ -61,6 +61,14 @@ fi
 
 expect "the page" 200 GET /
 has "is the built page" '<div id="root"'
+if [ "$api" != "$base" ]; then
+  base=$api expect "the node sends page visits on" 302 GET /auctions/smoke
+  if grep -qiF "location: $origin/auctions/smoke" "$headers"; then
+    pass "to the app's origin"
+  else
+    fail "to the app's origin"
+  fi
+fi
 expect "unknown API routes are JSON" 404 GET /api/nothing
 has "with an error" '"error":"not_found"'
 

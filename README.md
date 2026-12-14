@@ -6,7 +6,7 @@ Real-time auctions in Elixir/OTP where a bid counts only once a Stripe authoriza
 
 Two bidders in two browsers, against a local node and Holdfast's payment fake. `scripts/demo-gif.sh` records it again.
 
-**Live demo:** https://holdfast-ex-production.up.railway.app. Watching an auction needs no sign-in. To bid, sign in with GitHub and add Stripe's test card; it is Stripe test mode, so no real money moves.
+**Live demo:** https://holdfast-web-production-aa99a8ad.up.railway.app. Watching an auction needs no sign-in. To bid, sign in with GitHub and add Stripe's test card; it is Stripe test mode, so no real money moves.
 
 **Status:** built and deployed on Railway, one node with Postgres, with traces and metrics in Grafana Cloud. The pure core with its property tests, the event log, one supervised process per auction, the HTTP and SSE contract (Holdfast's page and storm run against it unchanged), payments (Stripe test mode, the rate gate, the loop that releases holds and captures winners), two clustered nodes that survive one dying or the two being split, GitHub sign-in, alerts with a runbook, and deploys from CI. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). How it was built and what went wrong: [docs/case-study.md](docs/case-study.md). Stripe test mode and synthetic data only.
 
@@ -86,7 +86,7 @@ mix format --check-formatted && mix compile --warnings-as-errors && mix credo --
 mix test
 ```
 
-`mix test` creates and migrates its own database, and empties it as it goes. `PROPERTY_RUNS=20000 mix test` runs the property tests longer. The adapter tests against Holdfast's shared fake are opt-in (`fnm exec --using 26 mix test --only shared_fake`, after `scripts/fetch-page.sh --no-build`), and so are the two-node tests (`mix test --only cluster`). CI runs both, and gitleaks.
+`mix test` creates and migrates its own database, and empties it as it goes. `PROPERTY_RUNS=20000 mix test` runs the property tests longer. The adapter tests against Holdfast's shared fake are opt-in (`fnm exec --using 26 mix test --only shared_fake`, after `scripts/fetch-holdfast.sh`), and so are the two-node tests (`mix test --only cluster`). CI runs both, and gitleaks.
 
 The suite against Stripe's real test mode is run by hand, before payment-touching merges. It takes `STRIPE_SECRET_KEY` from the environment or a `.env.local` file (git ignores it), and otherwise asks:
 
@@ -95,10 +95,14 @@ scripts/stripe-live.sh
 ```
 
 ### Run it
-Holdfast's page is built once from a pinned commit (Node 26 or later, and pnpm):
+The node serves only the API. The page is [holdfast-web](https://github.com/djwirz/holdfast-web)'s image, which forwards `/api/*` to the node (ADR 0023). Build it once, at the pinned commit, and run it in its own terminal:
 
 ```bash
-scripts/fetch-page.sh
+scripts/ui-image.sh
+```
+
+```bash
+docker run --rm -p 127.0.0.1:8081:8080 -e API_HOST=host.docker.internal -e API_PORT=3000 holdfast-web:pinned
 ```
 
 ```bash
@@ -106,26 +110,32 @@ mix do ecto.create + ecto.migrate
 ```
 
 ```bash
-mix run --no-halt
+APP_ORIGIN=http://localhost:8081 mix run --no-halt
 ```
 
-In another terminal, open an auction that ends in five minutes, then visit http://localhost:3000 in Chrome or Firefox (Safari won't send the `Secure` session cookie over local HTTP):
+In another terminal, open an auction that ends in five minutes, then visit http://localhost:8081 in Chrome or Firefox (Safari won't send the `Secure` session cookie over local HTTP):
 
 ```bash
 mix holdfast.seed --ends-in 300
 ```
 
-By default holds are in memory. For Holdfast's shared fake, run it and point a node at it:
+The container reaches the node through `host.docker.internal`, as Docker Desktop allows. To work on the page instead, run holdfast-web's `pnpm dev` and set `APP_ORIGIN=http://localhost:5173`.
+
+By default holds are in memory. For Holdfast's shared fake, fetch it, run it and point a node at it:
+
+```bash
+scripts/fetch-holdfast.sh
+```
 
 ```bash
 scripts/fake.sh
 ```
 
 ```bash
-FAKE_PAYMENTS_URL=http://localhost:4010 mix run --no-halt
+APP_ORIGIN=http://localhost:8081 FAKE_PAYMENTS_URL=http://localhost:4010 mix run --no-halt
 ```
 
-For Stripe test mode, export `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (see [.env.example](.env.example)) before `mix run --no-halt`. Anything but test keys is refused.
+For Stripe test mode, export `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (see [.env.example](.env.example)) before `mix run --no-halt` (with the same `APP_ORIGIN`). Anything but test keys is refused.
 
 ### Storm
 It starts its nodes on ports 3001 and 3002, the proxy on 3000 and the fake on 4010, and needs Docker:
