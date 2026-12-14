@@ -2,6 +2,8 @@
 
 Real-time auctions in Elixir/OTP where a bid counts only once a Stripe authorization hold covers it. Each auction is one supervised process that rebuilds itself from an append-only event log, so a crash is a restart, not a repair. Holds that stop mattering follow from the state and are released by one loop, and Stripe's rate limit is part of the design.
 
+It is the second implementation of [Holdfast](https://github.com/djwirz/holdfast): the same problem in a different language and design, built to the same HTTP and SSE contract.
+
 ![Two people bid against each other in two browsers. Each page updates live, the loser is told they were outbid, a bid under the minimum is refused, and the auction ends on the server's clock.](docs/img/demo.gif)
 
 Two bidders in two browsers, against a local node and Holdfast's payment fake. `scripts/demo-gif.sh` records it again.
@@ -9,6 +11,16 @@ Two bidders in two browsers, against a local node and Holdfast's payment fake. `
 **Live demo:** https://holdfast-web-production-aa99a8ad.up.railway.app. Watching an auction needs no sign-in. To bid, sign in with GitHub and add Stripe's test card; it is Stripe test mode, so no real money moves.
 
 **Status:** built and deployed on Railway, one node with Postgres, with traces and metrics in Grafana Cloud. The pure core with its property tests, the event log, one supervised process per auction, the HTTP and SSE contract (Holdfast's page and storm run against it unchanged), payments (Stripe test mode, the rate gate, the loop that releases holds and captures winners), two clustered nodes that survive one dying or the two being split, GitHub sign-in, alerts with a runbook, and deploys from CI. Design: [docs/spec.md](docs/spec.md), [docs/adr/](docs/adr/), [docs/plan.md](docs/plan.md) and [docs/decisions-log.md](docs/decisions-log.md). How it was built and what went wrong: [docs/case-study.md](docs/case-study.md). Stripe test mode and synthetic data only.
+
+## The Holdfast family
+One problem, that a bid counts only once a card hold covers it, solved twice behind one HTTP and SSE contract and one page, and recorded from outside. Stripe test mode and synthetic data throughout.
+
+| Repo | What it is | See it |
+|---|---|---|
+| [holdfast](https://github.com/djwirz/holdfast) | The problem solved in TypeScript, Postgres and Redis: a row lock orders the bids, an outbox and a reconciler settle the holds | [live demo](https://holdfast-web-production-9f4b6a45.up.railway.app) |
+| [holdfast-ex](https://github.com/djwirz/holdfast-ex) (this repo) | The same contract built again in Elixir/OTP: a process per auction, an append-only event log, holds derived from state | [live demo](https://holdfast-web-production-aa99a8ad.up.railway.app) |
+| [holdfast-web](https://github.com/djwirz/holdfast-web) | The one page, deployed as its own service in front of either | both demos |
+| [bid-storm](https://github.com/djwirz/bid-storm) | Records a storm of bids from outside and shows it in data; compares the two as run on one laptop, with no winner claimed | [a recorded storm](https://bid-storm.pages.dev), [the comparison](https://bid-storm.pages.dev/comparison) |
 
 ## How it works
 Each auction is one process, started under its own small supervisor, so one that keeps crashing uses up only its own restarts. A node's processes start in order, and if one is restarted so are the ones after it (`rest_for_one`).
@@ -53,7 +65,7 @@ sequenceDiagram
 ## Correct under load
 Holdfast's k6 storm, unchanged, runs against two clustered nodes behind a round-robin proxy and a shared Stripe fake with latency, declines, lost responses and failing cancels. Afterwards a checker applies the invariants to the auction's log and the fake's record: every accepted bid covered by a hold and higher than the last, nothing accepted after the end, no retry making a second bid or hold, and no hold left over once idle. CI runs a short storm on every pull request.
 
-Throughput under Stripe's sandbox limit, in words: in five two-node runs with the gate at the sandbox share (20 requests a second for the account, half to each node) and the fake taking 150 to 500 ms, one auction with thirty bidders had about four authorization holds placed a second, and accepted between eight and twelve bids over its twenty seconds. About three bids in ten were first answered `pending`. All of an auction's holds are placed by the node that owns it, so one busy auction gets only half the account's rate (decisions log, Q-G1). It is a correctness test, not a measurement of the ceiling, and not a comparison with anything.
+Throughput under Stripe's sandbox limit, in words: in five two-node runs with the gate at the sandbox share (20 requests a second for the account, half to each node) and the fake taking 150 to 500 ms, one auction with thirty bidders had about four authorization holds placed a second, and accepted between eight and twelve bids over its twenty seconds. About three bids in ten were first answered `pending`. All of an auction's holds are placed by the node that owns it, so one busy auction gets only half the account's rate (decisions log, Q-G1). It is a correctness test, not a measurement of the ceiling, and not a comparison with anything. The one comparison with Holdfast is [bid-storm's](https://bid-storm.pages.dev/comparison), reported as it ran: seven recordings, six usable, five of the twelve planned slots empty, and no winner claimed.
 
 ## One bid, traced
 One bid's trace runs from the request through the auction's process, the append, the Stripe gate and the provider to each event stream written, on whichever node. Metrics cover bid outcomes, latency, the gate, pending bids and holds that shouldn't exist. Four alert rules watch for what a trace wouldn't show ([ops/alerts.json](ops/alerts.json)), each with a section in the [runbook](docs/runbook.md). Nothing is exported unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
