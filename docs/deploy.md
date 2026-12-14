@@ -139,6 +139,76 @@ STREAM_SECONDS=960 scripts/smoke.sh https://<domain>
 3. By hand, in a browser: sign in with GitHub, save the test card, bid, and outbid yourself from a second account or let the auction end. In Stripe, under Payments, find the payments with holdfast-ex's metadata: one hold per bid, the outbid one canceled, the winner's captured. In Workbench → Webhooks, check that the deliveries to your new destination were answered `200`.
 4. If Hobby offers them, turn on daily backups on the Postgres volume.
 
+## The UI service
+
+[holdfast-web](https://github.com/djwirz/holdfast-web) serves the page and forwards `/api/*` to the node over the private network (ADR 0023). It is declared in `.railway/railway.ts`; merging that creates nothing, the steps below do. It is one more small service on the bill, so it is yours to start. Until the cutover the node still serves its own page and the live demo doesn't change.
+
+Run these from a linked checkout of `main`, with `rw` as in step 5. `<node>` is the node's public origin, `<ui>` the new one.
+
+### Create it
+1. In GitHub → Settings → Applications → Railway → Configure, check the app can access `djwirz/holdfast-web`.
+2. Preview. On 2026-12-14 this showed `1 to add, 1 to change, 0 to destroy`. The add is `holdfast-web`. The change is `source.checkSuites` on `holdfast-ex`, pending since the first apply (see "Not confirmed"). Stop on anything else, and on any destroy. If that change makes Railway's own deploy-on-push start working, a merge deploys twice: remove one (Q57):
+
+```bash
+rw config plan
+```
+
+3. Apply it. The first deploy is expected to fail its health check, since it has no `API_HOST` yet:
+
+```bash
+rw config apply
+```
+
+4. The node must listen on a fixed port for the private network. Check its deploy log shows it listening on 8080 (if it shows another, use that number for `API_PORT` below, and pin that), then pin it:
+
+```bash
+rw variable set PORT=8080 --service holdfast-ex
+```
+
+5. Set the UI's variables (none is a secret), which redeploys it, and give it a domain:
+
+```bash
+rw variable set 'API_HOST=${{holdfast-ex.RAILWAY_PRIVATE_DOMAIN}}' API_PORT=8080 PORT=8080 RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10 --service holdfast-web
+```
+
+```bash
+rw domain --service holdfast-web --port 8080
+```
+
+6. Check the proxy, the stream and the private network before switching anything. Writes go through with the node's own origin, so the whole smoke run passes:
+
+```bash
+ORIGIN=<node> API_URL=<node> scripts/smoke.sh <ui>
+```
+
+### Cut over
+1. In the GitHub OAuth app, add `<ui>/api/auth/github/callback`. Keep the others: the app is shared with Holdfast.
+2. Point `APP_ORIGIN` at the UI, which redeploys the node, and move the smoke run with it:
+
+```bash
+rw variable set 'APP_ORIGIN=https://${{holdfast-web.RAILWAY_PUBLIC_DOMAIN}}' --service holdfast-ex
+```
+
+```bash
+gh variable set SMOKE_API_URL --body "<node>" --repo djwirz/holdfast-ex
+```
+
+```bash
+gh variable set SMOKE_URL --body "<ui>" --repo djwirz/holdfast-ex
+```
+
+3. Run `API_URL=<node> scripts/smoke.sh <ui>`, then in a browser sign in on the UI, save the test card and bid. Everyone signs in again, since cookies belong to one origin. The Stripe webhook stays on the node's domain.
+
+**Rolling back**, while the node still serves its page: set `APP_ORIGIN` back to the node's origin, set `SMOKE_URL` back to it and delete `SMOKE_API_URL`.
+
+**A UI release** deploys from holdfast-web's `main`. A merge there hasn't always started a deploy, and our deploy workflow can't see that repository, so look after the first one and deploy by hand if needed:
+
+```bash
+rw redeploy --service holdfast-web --from-source
+```
+
+For a bad UI release, redeploy an earlier deployment of `holdfast-web` in Railway.
+
 ## Operating it
 - **Logs:** Railway → the app service → the deploy → Logs. One JSON object a line.
 - **Alerts:** [runbook.md](runbook.md).
@@ -148,7 +218,7 @@ STREAM_SECONDS=960 scripts/smoke.sh https://<domain>
 - **Over budget:** the email arrives first. At the hard limit Railway stops the services.
 
 ## Trying the image locally
-Builds it, starts it as production would against a throwaway Postgres, and smoke-tests it. Nothing leaves the machine:
+Builds it, starts it as production would against a throwaway Postgres, and smoke-tests it, directly and through holdfast-web's image (`scripts/ui-image.sh`). The building fetches sources and base images; the running containers send nothing out:
 
 ```bash
 scripts/image-smoke.sh

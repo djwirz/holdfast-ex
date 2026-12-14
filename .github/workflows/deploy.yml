@@ -63,3 +63,4 @@ jobs:
         run: scripts/smoke.sh "$SMOKE_URL"
         env:
           SMOKE_URL: ${{ vars.SMOKE_URL }}
+          API_URL: ${{ vars.SMOKE_API_URL }}
