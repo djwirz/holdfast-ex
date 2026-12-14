@@ -125,6 +125,14 @@ One pull request per slice, after the spec (PR #1). Each slice starts in plan mo
   - The README in the section order of Holdfast's, since the two will be read side by side (Dan, 2026-11-29): GIF, live demo, status, correct under load, one bid traced, local development. Same shape only, with no comparing claims.
   - Case-study notes, including how AI was used and where it was wrong.
 
+## 8. The page's own service
+- **Proves:** acceptance criterion 1, after Holdfast went API only (ADR 0023).
+- **What it builds:**
+  - holdfast-web's service in `.railway/railway.ts`, and the cutover steps.
+  - The release image smoke-tested through holdfast-web's image.
+  - After the cutover: no page built or served by the node, and page routes redirected.
+- **Done when:** the deployed demo's page is the UI service's, its smoke run passes, and the node's build fetches no page.
+
 ## Stretch, in Dan's order (to be set)
 - Soft close: reschedule the timer and append `auction_extended`.
 - A LiveView page. It needs Phoenix and a superseding ADR.
