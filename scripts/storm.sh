@@ -15,7 +15,7 @@
 # reported, and k6's own thresholds can't hold.
 #
 # Needs Postgres (docker compose up -d), Docker, and scripts/fetch-holdfast.sh
-# --no-build run once.
+# run once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

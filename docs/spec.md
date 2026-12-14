@@ -275,7 +275,7 @@ And the design rule they rest on, tested directly:
   - The budget alert.
 
 ## 9. Security
-- Secrets (Stripe keys, webhook secret, session secret, alias key) live in the host's secret store, never in the repo, logs or PR text.
+- Secrets (Stripe keys, webhook secret, alias key) live in the host's secret store, never in the repo, logs or PR text.
 - At startup, production refuses: non-`sk_test_` keys or no Stripe at all, a non-`https` app origin, dev sign-in, no GitHub OAuth app, and an alias key under 32 characters. Production signs bidders in with GitHub, reading only the public profile, with `state` and PKCE (ADR 0020). The user is GitHub's numeric id; the token is used once and not kept.
 - Behind a proxy, the per-address limit counts the address in the header named by `CLIENT_IP_HEADER`, which is believed only when configured.
 - Sessions: `HttpOnly`, `Secure`, `SameSite=Lax` cookies with 32 random bytes; only their SHA-256 is stored. Origin check on state-changing requests, against the configured app origin and not the request's `Host`; the signed Stripe webhook is exempt.
@@ -314,7 +314,7 @@ And the design rule they rest on, tested directly:
 3. **Recovers:** a recorded run where a node is killed mid-storm and the checker still passes.
 4. **Tests and CI:** every automated category in §10 runs on each PR. Deploys happen only from `main`.
 5. **Traced:** a picture of one bid's trace across two nodes is in the README.
-6. **Ops:** the alerts in §8 exist and each has been fired once on purpose. `docs/runbook.md` covers each one. The budget limit existed before the first deploy.
+6. **Ops:** the alerts in §8 exist and each has been fired once on purpose (the budget alert was set up and confirmed but not fired, by choice: decisions log, Q58). `docs/runbook.md` covers each one. The budget limit existed before the first deploy.
 7. **Record:** ADRs for every expensive decision, and each PR says how AI was used and what it got wrong.
 
 Stretch: soft close, a LiveView page (needs Phoenix; supersedes part of ADR 0010), a two-node deploy.

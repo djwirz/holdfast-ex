@@ -1,6 +1,6 @@
 # Artifact spec: holdfast-ex
 
-Filled from the kit's `templates/artifact-spec.md` before any agent builds code. Draft for PR #1, 2026-11-23.
+Filled from the kit's `templates/artifact-spec.md` before any agent builds code. Draft for PR #1, 2026-11-23. Since 2026-12-14 the page is holdfast-web's, run as its own service (ADR 0023), where this draft says Holdfast's page.
 
 ## One line
 Real-time auctions in Elixir where a bid counts only once a Stripe test-mode hold covers it. Each auction is one supervised process that rebuilds itself from an append-only event log, so ordering and crash recovery come from how the system is shaped, not from locks and repair jobs.

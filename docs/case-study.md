@@ -6,7 +6,7 @@ An auction service where a bid counts only once a Stripe test-mode authorization
 Three things (spec §1): every accepted bid is covered by a hold, a crash at any step loses nothing and leaks nothing, and it is live and watched. Elixir and OTP were new ground, so each slice explains the OTP idea behind each new piece in its pull request.
 
 ## How it was built
-In seven slices, one pull request each, spec and ADRs first (the plan is [plan.md](plan.md)). Built with Claude Code: each slice was planned and approved before any code, and the merged pull requests are the record of the work.
+In seven slices, one pull request each, spec and ADRs first, and an eighth that moved the page to its own service after Holdfast went API only (the plan is [plan.md](plan.md)). Built with Claude Code: each slice was planned and approved before any code, and the merged pull requests are the record of the work.
 
 ## What went wrong
 The mistakes found, in the order they were found. The same few causes come back: a check that couldn't fail, an assumption about a service nobody had tried, and a setting that reported success without taking effect.
@@ -21,4 +21,4 @@ The mistakes found, in the order they were found. The same few causes come back:
 - **A configuration change that redeployed with no build.** Applying the Railway configuration once started a deployment that had nothing to build and failed. The running node was untouched, but it is a reminder that "apply" can act.
 
 ## What it shows
-Alerts were each fired once on purpose ([runbook](runbook.md#drills)), a bid's trace across two nodes is in the README, and the invariants are checked from the log after every storm, with a node killed or the nodes split. It is a correctness exercise: the throughput numbers are in words, and nothing here is a comparison with any other system.
+The four Grafana alerts were each fired once on purpose ([runbook](runbook.md#drills)), a bid's trace across two nodes is in the README, and the invariants are checked from the log after every storm, with a node killed or the nodes split. It is a correctness exercise: the throughput numbers are in words, and nothing here is a comparison with any other system.
